@@ -334,3 +334,28 @@ Deviations / notes
 ## Next
 M7 candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic
 captions from voice timings, text-region aware layout transfer, and a faster encoder preset for previews.
+
+## Phase 3 - Reference deep-dive (input/reference.mp4, project `reference`)
+Plan (no brand work yet):
+1. Use venv Python (`CM_PYTHON=venv/bin/python`, jsonschema already there); run `validate` on motion-spec.json.
+2. `scripts/beats.py`: frame-by-frame diff curves (whole frame, content area, caption band) at analysis res,
+   activity bursts -> sub-beat boundaries inside S1/S3 (measured, frame-exact), dense contact sheets around each
+   boundary and each scene cut (timestamps + frame numbers burned in, <=1600 px, full-res crops for detail).
+3. Transitions: per-band horizontal shift (phase correlation) before/during/after each cut -> push vs window slide.
+4. Caption pill: no transcription tool installed (faster-whisper weights cached, package absent; not installed
+   unasked) -> caption-band change events from frames, cross-checked against an audio RMS envelope (ffmpeg).
+5. `projects/reference-analysis/motion-analysis.md` + symlink to `projects/reference/analysis` (no duplicate).
+
+### Phase 3 result
+- `validate reference`: ok, 6 scenes, 0 errors, 0 warnings. jsonschema 4.26.0 was already in `venv/`; the dispatcher
+  uses system python3 unless `CM_PYTHON=venv/bin/python` (doctor then passes; only Kokoro optional-missing).
+- `scripts/beats.py` (new): `measure` (one pass, 1713 frames in 21 s on the T450s) and `sheet` (exact frames, burned
+  timestamps + frame numbers). S1 -> 4 sub-beats (cuts f193, f206, f246, f424/431), S3 -> 4 (f703, f833, f946),
+  S4 -> 2 (f1212). All 5 analyzer "slide left" cuts are blur-dissolves with a power3.in leftward drift of the
+  outgoing stack (-135..-160 px, 300 ms) and an expo.out window fly-in; caption band |dx| < 1 px, so no push.
+- Captions: 172 onsets (58 phrase, 114 word) from caption-band diffs; 22/23 hand-checked onsets within the 3-frame
+  sampling step, 0 false positives. Audio spectral-flux onsets do not resolve words (42% vs 32% chance within
+  ±100 ms); 19/20 speech pauses >= 250 ms end in a phrase swap.
+- Output: projects/reference-analysis/motion-analysis.md (+ evidence/, `analysis` symlink); projects/ is gitignored.
+- Tests: tests/test_beats.py (4) on the synthetic fixture: cuts f90/f270 and the 5750-6250 ms fade found. Suite:
+  179 passed, 1 skipped (Kokoro) in 4 min 54 s with CM_PYTHON=<abs path>/venv/bin/python (a relative path breaks tests that chdir).
