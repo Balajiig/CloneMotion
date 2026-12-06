@@ -1,0 +1,67 @@
+---
+name: clone-motion
+description: Analyse a reference 2D motion video (MP4/MOV/WebM/GIF) and re-create its motion style as an original video in another brand's identity, fully offline via the `clonemotion` CLI. Use when the user says things like "analyse this reference video", "analyze this ad/explainer/promo", "clone this motion style", "make a video that moves like this", "reverse-engineer the timing/easing of this video", "generate a branded video from this", "re-skin this video for our brand", or asks for scene cuts, contact sheets, palette or a motion spec of a video.
+---
+
+# clone-motion (router)
+
+Reference video → motion spec (timing, structure, easing, layout ratios) → original branded MP4.
+Claude reasons and orchestrates; `bin/clonemotion` computes and renders (no AI inside it).
+Load **one** workflow file at a time from `workflows/` when its intent is active.
+
+## Capabilities (current)
+- Project setup and manifest, cached analysis: ffprobe metadata, sparse sampling (≤8 fps, 320 px),
+  coarse segments + representative frames, contact sheets (4x3, timestamps burned in), Lab k-means palette.
+- Stage status (done / stale / missing) and compact `inspect` summaries.
+- Not yet: precise scene/fade detection, motion tracks, spec builder, brand, storyboard, render, voice, QA.
+  Say so plainly if asked; do not improvise them by hand.
+
+## Intent → workflow
+| User intent | Workflow | Status |
+|---|---|---|
+| "analyse this video", "what happens in this reference", contact sheets, palette | `workflows/analyze.md` | available |
+| "clone this motion style", "generate a branded video from this" | start with `workflows/analyze.md`, then stop and report what is available | partial |
+| reverse-engineer spec, brand, storyboard, animate, voice, render, qa-compare, troubleshoot | (later milestones) | not built |
+
+## Invariants (never break)
+1. Evidence vs inference: every spec value carries `src` = measured | inferred | assumed and `conf` 0-1.
+   Times in source ms. Never claim access to the original layers, keyframes or project files.
+2. Originality: the reference gives only timing, structure, easing, layout ratios. Never copy its logos,
+   text, artwork or exact composition. Brand assets come only from the brand profile.
+3. Determinism: rendering and analysis are scripts; same input = same output. No AI calls inside them.
+4. Token discipline: view contact sheets only (≤3 images per step, ≤1600 px, timestamps burned in).
+   Never view individual frames in bulk. Never Read a JSON file >20 KB; use `inspect --json`.
+5. Run `clonemotion doctor` first in a session; if a dependency is missing, relay its exact fix line.
+
+## CLI cheat sheet
+```bash
+bin/clonemotion doctor [--json]                       # deps; exit 3 = something required missing
+bin/clonemotion init <name>                           # projects/<name>/ + manifest.json
+bin/clonemotion analyze <video> [--project <name>] [--force] [--json]
+bin/clonemotion status <project> [--json]             # done / stale / missing per stage
+bin/clonemotion inspect <project> [--scene S2] [--json]
+```
+All commands: `--json` → one compact JSON object on stdout, logs on stderr; idempotent; `--force` recomputes.
+Exit codes: 0 ok · 1 error (e.g. file not found, unreadable video) · 2 usage · 3 missing dependency.
+
+## Project layout
+`projects/<name>/{input,analysis,brand,storyboard,scenes,audio,render,cache}` + `manifest.json`.
+Analysis outputs: `analysis/meta.json`, `analysis/palette.json`, `analysis/sheets/sheet-NN.jpg`,
+`analysis/frames/<Sn>_<ms>ms.jpg` (one representative frame per segment, ≤960 px).
+
+## QA checklist (before reporting analysis results)
+- [ ] `status` shows every analysis stage `done` (none `stale`/`missing`).
+- [ ] Segment count and boundaries look plausible on the sheets (cuts land between differing tiles).
+- [ ] Palette top colours match what the sheets show; fades produce blended in-between colours (expected).
+- [ ] Every claim in the report is labelled measured / inferred / assumed.
+- [ ] Viewed ≤3 images; quoted timestamps from tile labels or `inspect`, not guessed.
+
+## Error recovery
+| Symptom | Cause | Action |
+|---|---|---|
+| exit 3, `missing_dep` | ffmpeg/OpenCV/NumPy missing | relay the `fix` line from `--json` output; do not pip/npm install unasked |
+| exit 1, `not_found` | wrong video path or project name | check path; `clonemotion init <name>` for new projects |
+| exit 1, `bad_video` | unreadable/no video stream/no fps | ask for another export (MP4 H.264 preferred) |
+| exit 2, `usage` | bad args or project name | names: a-z 0-9 _ - (≤64) |
+| stage `stale` | input video or analyzer params changed | rerun `analyze` (only stale stages recompute) |
+| wrong segment split | coarse threshold (sample-level) | report it; precise scene detection is a later stage |

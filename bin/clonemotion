@@ -11,8 +11,12 @@ usage() {
 usage: clonemotion <command> [args] [--json] [--force]
 
 commands:
-  doctor        check dependencies and print install commands
-  fixture       generate the synthetic reference video (tests/fixtures/make_reference.py)
+  doctor                         check dependencies and print install commands
+  init <name>                    create projects/<name>/ with a manifest
+  analyze <video> [--project N]  metadata, sampling, frames, contact sheets, palette (cached)
+  status <project>               stage table: done / stale / missing
+  inspect <project> [--scene S2] compact summary
+  fixture                        generate the synthetic reference video (tests/fixtures/make_reference.py)
 USAGE
 }
 
@@ -25,6 +29,8 @@ need_py() {
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   doctor)  need_py; exec "$PY" "$ROOT/engine/doctor.py" "$@" ;;
+  init|analyze|status|inspect)
+           need_py; PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m engine.cli "$cmd" "$@" ;;
   fixture) need_py; exec "$PY" "$ROOT/tests/fixtures/make_reference.py" "$@" ;;
   -h|--help|help) usage; exit 0 ;;
   "") usage >&2; exit 2 ;;
