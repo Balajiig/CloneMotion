@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clonemotion:schemas/motion-spec.schema.json",
+  "title": "CloneMotion motion spec",
+  "description": "What was observed in a reference video: timing, structure, easing and layout ratios. Every leaf is an evidence object {v, src, conf}. Coordinates are normalised 0-1 (top-left origin), so the spec is resolution independent. Times are absolute source milliseconds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "source", "video", "palette", "scenes"],
+  "properties": {
+    "v": { "const": "motion-spec/1" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vkey", "file"],
+      "properties": {
+        "vkey": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "sha1(size + first 1MiB + last 1MiB)" },
+        "file": { "type": "string" },
+        "analyzer": { "type": "string", "description": "analyzer version that produced this spec" }
+      }
+    },
+    "video": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "h", "fps", "dur_ms"],
+      "properties": {
+        "w": { "$ref": "#/$defs/px" },
+        "h": { "$ref": "#/$defs/px" },
+        "fps": { "$ref": "#/$defs/fps" },
+        "dur_ms": { "$ref": "#/$defs/ms" }
+      }
+    },
+    "palette": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hex", "share"],
+        "properties": {
+          "hex": { "$ref": "#/$defs/hex" },
+          "share": { "$ref": "#/$defs/unit" },
+          "role": { "$ref": "#/$defs/colorRole" }
+        }
+      }
+    },
+    "scenes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/scene" } }
+  },
+  "$defs": {
+    "src": { "enum": ["measured", "inferred", "assumed"] },
+    "conf": { "type": "number", "minimum": 0, "maximum": 1 },
+    "ev": {
+      "type": "object",
+      "description": "Evidence-carrying leaf.",
+      "additionalProperties": false,
+      "required": ["v", "src", "conf"],
+      "properties": {
+        "v": true,
+        "src": { "$ref": "#/$defs/src" },
+        "conf": { "$ref": "#/$defs/conf" },
+        "note": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "px": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "integer", "minimum": 1 } } },
+    "fps": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "number", "exclusiveMinimum": 0, "maximum": 240 } } },
+    "ms": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "number", "minimum": 0 } } },
+    "int": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "integer" } } },
+    "unit": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "number", "minimum": 0, "maximum": 1 } } },
+    "str": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "string", "maxLength": 200 } } },
+    "hexPattern": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$" },
+    "hex": { "$ref": "#/$defs/ev", "properties": { "v": { "$ref": "#/$defs/hexPattern" } } },
+    "hexList": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "$ref": "#/$defs/hexPattern" } } } },
+    "colorRole": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["background", "primary", "secondary", "accent", "text", "other"] } } },
+    "ease": {
+      "$ref": "#/$defs/ev",
+      "description": "GSAP ease name, cubic-bezier(x1,y1,x2,y2) or steps(n).",
+      "properties": {
+        "v": {
+          "type": "string",
+          "pattern": "^(none|linear|(power[0-4]|sine|expo|circ|back|elastic|bounce)\\.(in|out|inOut)|cubic-bezier\\(-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+\\)|steps\\([0-9]+\\))$"
+        }
+      }
+    },
+    "dir": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["none", "left", "right", "up", "down", "in", "out", "cw", "ccw"] } } },
+    "bbox": {
+      "$ref": "#/$defs/ev",
+      "description": "[x, y, w, h] normalised to frame size, top-left origin. x/y may be off-frame.",
+      "properties": {
+        "v": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number", "minimum": -2, "maximum": 3 },
+            { "type": "number", "minimum": -2, "maximum": 3 },
+            { "type": "number", "minimum": 0, "maximum": 4 },
+            { "type": "number", "minimum": 0, "maximum": 4 }
+          ],
+          "minItems": 4,
+          "maxItems": 4
+        }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "t0_ms", "t1_ms", "bg", "transition_in", "elements"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^S[0-9]+$" },
+        "t0_ms": { "$ref": "#/$defs/ms" },
+        "t1_ms": { "$ref": "#/$defs/ms" },
+        "bg": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "colors"],
+          "properties": {
+            "type": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["solid", "gradient", "texture", "image", "video"] } } },
+            "colors": { "$ref": "#/$defs/hexList" },
+            "angle": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "number" } } }
+          }
+        },
+        "transition_in": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "dur_ms", "dir", "ease"],
+          "properties": {
+            "type": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["none", "cut", "fade", "dissolve", "wipe", "slide", "push", "zoom", "mask", "other"] } } },
+            "dur_ms": { "$ref": "#/$defs/ms" },
+            "dir": { "$ref": "#/$defs/dir" },
+            "ease": { "$ref": "#/$defs/ease" }
+          }
+        },
+        "elements": { "type": "array", "items": { "$ref": "#/$defs/element" } }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "description": "Entry or exit animation. t0 is absolute source ms, dur in ms.",
+      "additionalProperties": false,
+      "required": ["type", "t0", "dur", "ease", "dir"],
+      "properties": {
+        "type": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["none", "cut", "fade", "slide", "move", "scale", "pop", "wipe", "mask", "typewriter", "rotate", "blur", "draw", "other"] } } },
+        "t0": { "$ref": "#/$defs/ms" },
+        "dur": { "$ref": "#/$defs/ms" },
+        "ease": { "$ref": "#/$defs/ease" },
+        "dir": { "$ref": "#/$defs/dir" }
+      }
+    },
+    "element": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role", "layer", "bbox_norm", "entry", "exit", "effects"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^S[0-9]+\\.[A-Za-z0-9_-]+$" },
+        "role": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["headline", "subhead", "body", "logo", "product", "shape", "icon", "image", "cta", "decor", "other"] } } },
+        "layer": { "$ref": "#/$defs/int" },
+        "bbox_norm": { "$ref": "#/$defs/bbox", "description": "bbox at rest (after entry, before exit)" },
+        "text": {
+          "type": "object",
+          "description": "Observed text properties. content is evidence only and is never reused as output copy.",
+          "additionalProperties": false,
+          "required": ["content", "font_class", "size_norm", "align"],
+          "properties": {
+            "content": { "$ref": "#/$defs/str" },
+            "font_class": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["sans", "serif", "mono", "display", "script", "unknown"] } } },
+            "size_norm": { "$ref": "#/$defs/unit", "description": "cap height / frame height" },
+            "align": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["left", "center", "right"] } } }
+          }
+        },
+        "entry": { "$ref": "#/$defs/motion" },
+        "exit": { "$ref": "#/$defs/motion" },
+        "path": {
+          "type": "array",
+          "description": "Sampled centre track. Evidence is per point.",
+          "maxItems": 240,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t", "x", "y", "src", "conf"],
+            "properties": {
+              "t": { "type": "number", "minimum": 0 },
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "src": { "$ref": "#/$defs/src" },
+              "conf": { "$ref": "#/$defs/conf" }
+            }
+          }
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "t0", "dur"],
+            "properties": {
+              "type": { "$ref": "#/$defs/ev", "properties": { "v": { "enum": ["glow", "shadow", "blur", "shake", "pulse", "parallax", "mask", "gradient-shift", "particles", "other"] } } },
+              "t0": { "$ref": "#/$defs/ms" },
+              "dur": { "$ref": "#/$defs/ms" },
+              "params": { "type": "object", "additionalProperties": { "$ref": "#/$defs/ev" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

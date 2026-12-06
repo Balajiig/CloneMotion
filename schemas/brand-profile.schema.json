@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clonemotion:schemas/brand-profile.schema.json",
+  "title": "CloneMotion brand profile",
+  "description": "The only source of logos, copy, colours, fonts and imagery for output videos. Paths are relative to the project's brand/ directory.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "name", "logo", "colors", "fonts", "messaging", "cta"],
+  "properties": {
+    "v": { "const": "brand-profile/1" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "logo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/asset" },
+        "path_on_dark": { "$ref": "#/$defs/asset" },
+        "min_height_norm": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "minimum logo height / frame height" },
+        "clearspace_ratio": { "type": "number", "minimum": 0, "maximum": 2, "description": "clear space around logo as a fraction of logo height" }
+      }
+    },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primary", "secondary", "accent", "background", "text"],
+      "properties": {
+        "primary": { "$ref": "#/$defs/hex" },
+        "secondary": { "$ref": "#/$defs/hex" },
+        "accent": { "$ref": "#/$defs/hex" },
+        "background": { "$ref": "#/$defs/hex" },
+        "text": { "$ref": "#/$defs/hex" }
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["heading", "body"],
+      "properties": {
+        "heading": { "$ref": "#/$defs/font" },
+        "body": { "$ref": "#/$defs/font" },
+        "mono": { "$ref": "#/$defs/font" }
+      }
+    },
+    "images": { "type": "array", "items": { "$ref": "#/$defs/image" } },
+    "product_images": { "type": "array", "items": { "$ref": "#/$defs/image" } },
+    "messaging": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "tagline"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1, "maxLength": 90 },
+        "tagline": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "bullets": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 80 } }
+      }
+    },
+    "cta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "url": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "guidelines": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "do": { "type": "array", "items": { "type": "string", "maxLength": 160 } },
+        "dont": { "type": "array", "items": { "type": "string", "maxLength": 160 } }
+      }
+    }
+  },
+  "$defs": {
+    "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "asset": { "type": "string", "pattern": "^[^/\\\\][^:]*\\.(svg|png|jpg|jpeg|webp)$", "description": "relative path, no URLs" },
+    "font": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "fallbacks"],
+      "properties": {
+        "family": { "type": "string", "minLength": 1 },
+        "files": {
+          "type": "array",
+          "description": "local font files (woff2/ttf/otf); no network fonts",
+          "items": { "type": "string", "pattern": "^[^/\\\\][^:]*\\.(woff2|woff|ttf|otf)$" }
+        },
+        "weights": { "type": "array", "items": { "type": "integer", "minimum": 100, "maximum": 900 } },
+        "fallbacks": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/asset" },
+        "alt": { "type": "string", "maxLength": 160 },
+        "tags": { "type": "array", "items": { "type": "string", "maxLength": 30 } }
+      }
+    }
+  }
+}

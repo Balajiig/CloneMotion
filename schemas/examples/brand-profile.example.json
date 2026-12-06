@@ -1,0 +1,15 @@
+{
+  "v": "brand-profile/1",
+  "name": "Northwind Tea",
+  "logo": { "path": "logo.svg", "path_on_dark": "logo-white.svg", "min_height_norm": 0.06, "clearspace_ratio": 0.5 },
+  "colors": { "primary": "#1f6f50", "secondary": "#f2e8cf", "accent": "#e07a5f", "background": "#0f1f1a", "text": "#ffffff" },
+  "fonts": {
+    "heading": { "family": "Space Grotesk", "files": ["fonts/SpaceGrotesk-Bold.woff2"], "weights": [700], "fallbacks": ["Arial", "sans-serif"] },
+    "body": { "family": "Inter", "files": ["fonts/Inter-Regular.woff2"], "weights": [400], "fallbacks": ["Helvetica", "sans-serif"] }
+  },
+  "images": [{ "path": "images/leaves.jpg", "alt": "tea leaves close-up", "tags": ["texture"] }],
+  "product_images": [{ "path": "images/tin.png", "alt": "green tea tin", "tags": ["hero"] }],
+  "messaging": { "headline": "Brewed slow. Sipped fast.", "tagline": "Small-batch tea, delivered.", "bullets": ["Single estate", "Plastic-free tins"] },
+  "cta": { "text": "Shop the harvest", "url": "https://example.com" },
+  "guidelines": { "do": ["Keep the logo on dark backgrounds"], "dont": ["Recolour the logo", "Use more than two fonts"] }
+}

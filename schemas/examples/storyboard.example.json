@@ -1,0 +1,10 @@
+{
+  "v": "storyboard/1",
+  "project": "demo",
+  "aspect": "16:9",
+  "fps": 30,
+  "scenes": [
+    { "id": "B1", "ref_scene": "S1", "template": "typography/kinetic-headline", "params": { "ease": "power2.inOut", "dot": true }, "copy": { "headline": "Brewed slow. Sipped fast." }, "duration_ms": 3000, "narration": { "text": "Brewed slow, sipped fast.", "voice": "af_heart" } },
+    { "id": "B2", "ref_scene": null, "template": "call-to-action", "params": {}, "copy": { "cta": "Shop the harvest" }, "duration_ms": 2000 }
+  ]
+}

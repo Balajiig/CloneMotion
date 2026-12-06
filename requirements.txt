@@ -1,0 +1,6 @@
+# Python 3.11+ recommended (3.10 supported). Install: python3 -m pip install -r requirements.txt
+opencv-python-headless>=4.8
+numpy>=1.26
+jsonschema>=4.20
+pytest>=8.0
+# Optional voice (offline Kokoro TTS): python3 -m pip install kokoro-onnx soundfile

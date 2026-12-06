@@ -1,0 +1,20 @@
+{
+  "name": "clonemotion",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CLI agent: reference 2D motion video -> motion spec -> original branded MP4",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "clonemotion": "bin/clonemotion" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "doctor": "bin/clonemotion doctor",
+    "vendor:gsap": "node scripts/vendor-gsap.mjs",
+    "fixture": "bin/clonemotion fixture",
+    "test": "python3 -m pytest -q"
+  },
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "playwright": "1.48.0"
+  }
+}

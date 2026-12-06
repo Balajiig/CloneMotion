@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clonemotion:schemas/storyboard.schema.json",
+  "title": "CloneMotion storyboard",
+  "description": "Ordered output scenes. Each one maps a reference scene's timing and structure onto a template filled with brand copy.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "project", "aspect", "fps", "scenes"],
+  "properties": {
+    "v": { "const": "storyboard/1" },
+    "project": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+    "aspect": { "enum": ["16:9", "9:16", "1:1"], "description": "1920x1080, 1080x1920, 1080x1080" },
+    "fps": { "const": 30 },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "ref_scene", "template", "params", "copy", "duration_ms"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^B[0-9]+$" },
+          "ref_scene": { "type": ["string", "null"], "pattern": "^S[0-9]+$", "description": "motion-spec scene supplying timing/structure, or null" },
+          "template": { "type": "string", "pattern": "^[a-z0-9-]+(/[a-z0-9-]+)?$", "description": "templates/<family>[/<variant>]" },
+          "params": { "type": "object", "description": "template parameters (validated by the template's own schema)" },
+          "copy": {
+            "type": "object",
+            "description": "brand copy slots, e.g. headline, sub, cta",
+            "additionalProperties": { "type": "string", "maxLength": 160 }
+          },
+          "duration_ms": { "type": "integer", "minimum": 200, "maximum": 60000 },
+          "narration": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+              "voice": { "type": "string" },
+              "speed": { "type": "number", "minimum": 0.5, "maximum": 2 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

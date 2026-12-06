@@ -1,0 +1,12 @@
+{
+  "v": "manifest/1",
+  "name": "demo",
+  "input": { "file": "input/reference.mp4", "vkey": "0123456789abcdef0123456789abcdef01234567", "size": 1843200 },
+  "paths": { "input": "input", "analysis": "analysis", "brand": "brand", "storyboard": "storyboard", "scenes": "scenes", "audio": "audio", "render": "render", "cache": "cache" },
+  "stages": {
+    "metadata": { "status": "done", "key": "9f1c2ab0", "outputs": ["analysis/meta.json"] },
+    "scenes": { "status": "pending" },
+    "voice": { "status": "skipped" }
+  },
+  "versions": { "clonemotion": "0.0.0", "schemas": { "motion-spec": "1", "brand-profile": "1", "storyboard": "1", "manifest": "1" } }
+}

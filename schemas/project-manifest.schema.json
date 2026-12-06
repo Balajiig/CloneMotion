@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clonemotion:schemas/project-manifest.schema.json",
+  "title": "CloneMotion project manifest",
+  "description": "projects/<name>/manifest.json: paths, source video key, stage status and versions. Paths are relative to the project directory.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "name", "input", "paths", "stages", "versions"],
+  "properties": {
+    "v": { "const": "manifest/1" },
+    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+    "input": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["file", "vkey", "size"],
+      "properties": {
+        "file": { "type": "string" },
+        "vkey": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "sha1(size + first 1MiB + last 1MiB)" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "analysis", "brand", "storyboard", "scenes", "audio", "render", "cache"],
+      "properties": {
+        "input": { "type": "string" },
+        "analysis": { "type": "string" },
+        "brand": { "type": "string" },
+        "storyboard": { "type": "string" },
+        "scenes": { "type": "string" },
+        "audio": { "type": "string" },
+        "render": { "type": "string" },
+        "cache": { "type": "string" }
+      }
+    },
+    "stages": {
+      "type": "object",
+      "propertyNames": {
+        "enum": ["metadata", "frames", "sheets", "scenes", "motion", "colors", "text", "spec", "brand", "storyboard", "animate", "voice", "render", "qa"]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {
+          "status": { "enum": ["pending", "running", "done", "failed", "stale", "skipped"] },
+          "key": { "type": "string", "pattern": "^[0-9a-f]{8,64}$", "description": "cache key of the last successful run" },
+          "outputs": { "type": "array", "items": { "type": "string" } },
+          "error": { "type": "string", "maxLength": 500 }
+        }
+      }
+    },
+    "versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clonemotion", "schemas"],
+      "properties": {
+        "clonemotion": { "type": "string" },
+        "schemas": { "type": "object", "additionalProperties": { "type": "string" } },
+        "templates": { "type": "object", "additionalProperties": { "type": "string" } },
+        "gsap": { "type": "string" }
+      }
+    }
+  }
+}

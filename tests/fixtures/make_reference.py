@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Generate the synthetic reference video plus its ground truth.
+
+12 s, 1280x720, 30 fps, 4 scenes:
+  S1 0-3000      hard start; dot moves left->right (power2.inOut)
+  S2 3000-6000   hard cut in; square drops from above (power2.out)
+  S3 6000-9000   500 ms crossfade centred on 6000 (5750-6250); bar slides in from the right (power2.out)
+  S4 9000-12000  hard cut in; title fades in (linear), dot moves diagonally (power2.inOut)
+Each scene has a large static or fading title. Everything is computed from the tables below, so the truth
+file is exact. Output is deterministic: same code = byte-identical MP4 (single-threaded x264, bitexact).
+
+usage: make_reference.py [--out DIR] [--json] [--force]
+Exit codes: 0 ok, 1 error, 2 usage, 3 missing dependency.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+GEN_VERSION = "1"
+W, H, FPS, DUR_MS = 1280, 720, 30, 12000
+N_FRAMES = FPS * DUR_MS // 1000
+FADE = {"t_ms": 6000, "t0_ms": 5750, "t1_ms": 6250}
+FONT_SCALE, FONT_THICK = 5.0, 12  # cv2.FONT_HERSHEY_DUPLEX: ~0.15 * H cap height
+
+# Element tables. Positions are normalised centres; sizes in px. Motion t0/dur in absolute ms.
+SCENES = [
+    {"id": "S1", "t0_ms": 0, "t1_ms": 3000, "bg": "#14213d", "in": "none",
+     "elements": [
+         {"id": "S1.title", "kind": "text", "text": "ALPHA", "color": "#ffffff", "at": [0.5, 0.33]},
+         {"id": "S1.dot", "kind": "circle", "size": [120, 120], "color": "#fca311",
+          "motion": {"type": "move", "t0": 500, "dur": 2000, "ease": "power2.inOut",
+                     "from": [0.15, 0.70], "to": [0.85, 0.70]}},
+     ]},
+    {"id": "S2", "t0_ms": 3000, "t1_ms": 6000, "bg": "#e76f51", "in": "cut",
+     "elements": [
+         {"id": "S2.title", "kind": "text", "text": "BRAVO", "color": "#ffffff", "at": [0.5, 0.30]},
+         {"id": "S2.square", "kind": "rect", "size": [160, 160], "color": "#264653",
+          "motion": {"type": "move", "t0": 3300, "dur": 1200, "ease": "power2.out",
+                     "from": [0.5, -0.15], "to": [0.5, 0.68]}},
+     ]},
+    {"id": "S3", "t0_ms": 6000, "t1_ms": 9000, "bg": "#2a9d8f", "in": "fade",
+     "elements": [
+         {"id": "S3.title", "kind": "text", "text": "GAMMA", "color": "#ffffff", "at": [0.5, 0.33]},
+         {"id": "S3.bar", "kind": "rect", "size": [360, 80], "color": "#e9c46a",
+          "motion": {"type": "move", "t0": 6500, "dur": 1000, "ease": "power2.out",
+                     "from": [1.2, 0.72], "to": [0.5, 0.72]}},
+     ]},
+    {"id": "S4", "t0_ms": 9000, "t1_ms": 12000, "bg": "#3d348b", "in": "cut",
+     "elements": [
+         {"id": "S4.title", "kind": "text", "text": "DELTA", "color": "#ffffff", "at": [0.5, 0.45],
+          "motion": {"type": "fade", "t0": 9300, "dur": 600, "ease": "linear", "from": 0.0, "to": 1.0}},
+         {"id": "S4.dot", "kind": "circle", "size": [100, 100], "color": "#f7b801",
+          "motion": {"type": "move", "t0": 9500, "dur": 2000, "ease": "power2.inOut",
+                     "from": [0.15, 0.2], "to": [0.85, 0.8]}},
+     ]},
+]
+
+
+def ease(name: str, p: float) -> float:
+    """GSAP-equivalent eases (power2 = cubic)."""
+    p = min(max(p, 0.0), 1.0)
+    if name == "linear":
+        return p
+    if name == "power2.out":
+        return 1 - (1 - p) ** 3
+    if name == "power2.inOut":
+        return 4 * p ** 3 if p < 0.5 else 1 - (-2 * p + 2) ** 3 / 2
+    raise ValueError(f"unknown ease {name}")
+
+
+def progress(m: dict, t: float) -> float:
+    return ease(m["ease"], (t - m["t0"]) / m["dur"])
+
+
+def bgr(hexc: str) -> tuple[int, int, int]:
+    r, g, b = (int(hexc[i:i + 2], 16) for i in (1, 3, 5))
+    return (b, g, r)
+
+
+def text_box(cv2, text: str) -> tuple[int, int, int]:
+    (tw, th), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, FONT_SCALE, FONT_THICK)
+    return tw, th, base
+
+
+def element_state(el: dict, t: float) -> tuple[list[float], float]:
+    """Return (centre [x, y] normalised, opacity) at time t."""
+    m = el.get("motion")
+    centre, alpha = list(el.get("at", [0.5, 0.5])), 1.0
+    if m and m["type"] == "move":
+        k = progress(m, t)
+        centre = [a + (b - a) * k for a, b in zip(m["from"], m["to"])]
+    elif m and m["type"] == "fade":
+        alpha = m["from"] + (m["to"] - m["from"]) * progress(m, t)
+    return centre, alpha
+
+
+def bbox_norm(cv2, el: dict, centre: list[float]) -> list[float]:
+    if el["kind"] == "text":
+        tw, th, base = text_box(cv2, el["text"])
+        w, h = tw, th + base
+    else:
+        w, h = el["size"]
+    return [round(centre[0] - w / W / 2, 4), round(centre[1] - h / H / 2, 4), round(w / W, 4), round(h / H, 4)]
+
+
+def draw_scene(cv2, np, sc: dict, t: float):
+    img = np.empty((H, W, 3), np.uint8)
+    img[:] = bgr(sc["bg"])
+    for el in sc["elements"]:
+        (cx, cy), alpha = element_state(el, t)
+        px, py = cx * W, cy * H
+        if alpha <= 0:
+            continue
+        layer = img.copy() if alpha < 1 else img
+        col = bgr(el["color"])
+        if el["kind"] == "circle":
+            cv2.circle(layer, (round(px), round(py)), el["size"][0] // 2, col, -1, cv2.LINE_AA)
+        elif el["kind"] == "rect":
+            w, h = el["size"]
+            cv2.rectangle(layer, (round(px - w / 2), round(py - h / 2)),
+                          (round(px + w / 2) - 1, round(py + h / 2) - 1), col, -1)
+        else:
+            tw, th, base = text_box(cv2, el["text"])
+            org = (round(px - tw / 2), round(py + (th - base) / 2))
+            cv2.putText(layer, el["text"], org, cv2.FONT_HERSHEY_DUPLEX, FONT_SCALE, col, FONT_THICK, cv2.LINE_AA)
+        if alpha < 1:
+            img = np.rint(img * (1 - alpha) + layer * alpha).astype(np.uint8)
+    return img
+
+
+def frame_at(cv2, np, i: int):
+    t = i * 1000 / FPS
+    if FADE["t0_ms"] <= t < FADE["t1_ms"]:
+        a = (t - FADE["t0_ms"]) / (FADE["t1_ms"] - FADE["t0_ms"])
+        f2, f3 = draw_scene(cv2, np, SCENES[1], t), draw_scene(cv2, np, SCENES[2], t)
+        return np.rint(f2 * (1 - a) + f3 * a).astype(np.uint8)
+    sc = next(s for s in SCENES if s["t0_ms"] <= t < s["t1_ms"])
+    return draw_scene(cv2, np, sc, t)
+
+
+def truth(cv2) -> dict:
+    fade_frames = [i for i in range(N_FRAMES) if FADE["t0_ms"] <= i * 1000 / FPS < FADE["t1_ms"]]
+    bounds = [
+        {"t_ms": 3000, "type": "cut", "frame": math.ceil(3000 * FPS / 1000)},
+        {"t_ms": 6000, "type": "fade", "dur_ms": FADE["t1_ms"] - FADE["t0_ms"],
+         "frames": [fade_frames[0], fade_frames[-1]]},
+        {"t_ms": 9000, "type": "cut", "frame": math.ceil(9000 * FPS / 1000)},
+    ]
+    scenes = []
+    for sc in SCENES:
+        els = []
+        for el in sc["elements"]:
+            m = el.get("motion")
+            e = {"id": el["id"], "kind": el["kind"], "color": el["color"]}
+            if el["kind"] == "text":
+                e["text"] = el["text"]
+                _, th, _ = text_box(cv2, el["text"])
+                e["cap_h_norm"] = round(th / H, 4)
+            if m:
+                e["motion"] = {k: m[k] for k in ("type", "t0", "dur", "ease", "from", "to")}
+                start, _ = element_state(el, m["t0"])
+                end, _ = element_state(el, m["t0"] + m["dur"])
+            else:
+                start = end = el["at"]
+            e["bbox_start"] = bbox_norm(cv2, el, start)
+            e["bbox_end"] = bbox_norm(cv2, el, end)
+            els.append(e)
+        scenes.append({"id": sc["id"], "t0_ms": sc["t0_ms"], "t1_ms": sc["t1_ms"], "bg": sc["bg"],
+                       "transition_in": sc["in"], "elements": els})
+    return {"gen": GEN_VERSION, "w": W, "h": H, "fps": FPS, "dur_ms": DUR_MS, "frames": N_FRAMES,
+            "boundaries": bounds, "scenes": scenes}
+
+
+def params_key() -> str:
+    blob = json.dumps([GEN_VERSION, W, H, FPS, DUR_MS, FADE, FONT_SCALE, FONT_THICK, SCENES], sort_keys=True)
+    return hashlib.sha1(blob.encode()).hexdigest()
+
+
+def sha1_file(p: Path) -> str:
+    h = hashlib.sha1()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def encode(cv2, np, out: Path) -> None:
+    tmp = out.with_suffix(".tmp.mp4")
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
+           "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16",
+           "-pix_fmt", "yuv420p", "-threads", "1", "-x264-params", "threads=1",
+           "-fflags", "+bitexact", "-flags:v", "+bitexact", "-map_metadata", "-1",
+           "-movflags", "+faststart", str(tmp)]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    try:
+        for i in range(N_FRAMES):
+            p.stdin.write(frame_at(cv2, np, i).tobytes())
+        p.stdin.close()
+    except BrokenPipeError:
+        pass
+    if p.wait() != 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("ffmpeg encode failed")
+    tmp.replace(out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="make_reference", description="synthetic reference video + ground truth")
+    ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "out"), help="output directory")
+    ap.add_argument("--json", action="store_true", help="machine summary on stdout")
+    ap.add_argument("--force", action="store_true", help="regenerate even if cached")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return 0 if e.code == 0 else 2
+
+    def done(payload: dict, code: int) -> int:
+        if args.json:
+            print(json.dumps(payload, separators=(",", ":")))
+        else:
+            print(payload.get("video") or payload.get("error", {}).get("msg"), file=sys.stderr)
+        return code
+
+    try:
+        import cv2
+        import numpy as np
+    except ImportError as e:
+        return done({"ok": False, "error": {"code": "missing_dep", "msg": str(e),
+                                            "fix": "python3 -m pip install opencv-python-headless numpy"}}, 3)
+    if not shutil.which("ffmpeg"):
+        return done({"ok": False, "error": {"code": "missing_dep", "msg": "ffmpeg not found",
+                                            "fix": "sudo apt install ffmpeg"}}, 3)
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    video, truth_path = out / "reference.mp4", out / "reference.truth.json"
+    key = params_key()
+    if not args.force and video.exists() and truth_path.exists():
+        try:
+            t = json.loads(truth_path.read_text())
+            if t.get("key") == key and t.get("sha1") == sha1_file(video):
+                return done({"ok": True, "cached": True, "video": str(video), "truth": str(truth_path),
+                             "sha1": t["sha1"]}, 0)
+        except ValueError:
+            pass
+    try:
+        encode(cv2, np, video)
+    except RuntimeError as e:
+        return done({"ok": False, "error": {"code": "encode", "msg": str(e)}}, 1)
+    t = {"key": key, "sha1": sha1_file(video), **truth(cv2)}
+    tmp = truth_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(t, separators=(",", ":")))
+    tmp.replace(truth_path)
+    return done({"ok": True, "cached": False, "video": str(video), "truth": str(truth_path), "sha1": t["sha1"]}, 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

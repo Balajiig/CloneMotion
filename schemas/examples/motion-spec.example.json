@@ -1,0 +1,82 @@
+{
+  "v": "motion-spec/1",
+  "source": { "vkey": "0123456789abcdef0123456789abcdef01234567", "file": "input/reference.mp4", "analyzer": "0.0.0" },
+  "video": {
+    "w": { "v": 1280, "src": "measured", "conf": 1 },
+    "h": { "v": 720, "src": "measured", "conf": 1 },
+    "fps": { "v": 30, "src": "measured", "conf": 1 },
+    "dur_ms": { "v": 12000, "src": "measured", "conf": 1 }
+  },
+  "palette": [
+    { "hex": { "v": "#14213d", "src": "measured", "conf": 0.95 }, "share": { "v": 0.82, "src": "measured", "conf": 0.9 }, "role": { "v": "background", "src": "inferred", "conf": 0.8 } }
+  ],
+  "scenes": [
+    {
+      "id": "S1",
+      "t0_ms": { "v": 0, "src": "measured", "conf": 1 },
+      "t1_ms": { "v": 3000, "src": "measured", "conf": 0.97 },
+      "bg": { "type": { "v": "solid", "src": "measured", "conf": 0.95 }, "colors": { "v": ["#14213d"], "src": "measured", "conf": 0.95 } },
+      "transition_in": {
+        "type": { "v": "none", "src": "measured", "conf": 1 },
+        "dur_ms": { "v": 0, "src": "measured", "conf": 1 },
+        "dir": { "v": "none", "src": "assumed", "conf": 0.5 },
+        "ease": { "v": "none", "src": "assumed", "conf": 0.5 }
+      },
+      "elements": [
+        {
+          "id": "S1.dot",
+          "role": { "v": "shape", "src": "inferred", "conf": 0.7 },
+          "layer": { "v": 1, "src": "inferred", "conf": 0.6 },
+          "bbox_norm": { "v": [0.803, 0.617, 0.094, 0.167], "src": "measured", "conf": 0.9 },
+          "entry": {
+            "type": { "v": "move", "src": "inferred", "conf": 0.8 },
+            "t0": { "v": 500, "src": "measured", "conf": 0.85 },
+            "dur": { "v": 2000, "src": "measured", "conf": 0.8 },
+            "ease": { "v": "power2.inOut", "src": "inferred", "conf": 0.75 },
+            "dir": { "v": "right", "src": "measured", "conf": 0.95 }
+          },
+          "exit": {
+            "type": { "v": "cut", "src": "measured", "conf": 0.9 },
+            "t0": { "v": 3000, "src": "measured", "conf": 0.97 },
+            "dur": { "v": 0, "src": "measured", "conf": 0.9 },
+            "ease": { "v": "none", "src": "assumed", "conf": 0.5 },
+            "dir": { "v": "none", "src": "assumed", "conf": 0.5 }
+          },
+          "path": [
+            { "t": 500, "x": 0.15, "y": 0.7, "src": "measured", "conf": 0.9 },
+            { "t": 1500, "x": 0.5, "y": 0.7, "src": "measured", "conf": 0.9 },
+            { "t": 2500, "x": 0.85, "y": 0.7, "src": "measured", "conf": 0.9 }
+          ],
+          "effects": []
+        },
+        {
+          "id": "S1.title",
+          "role": { "v": "headline", "src": "inferred", "conf": 0.8 },
+          "layer": { "v": 2, "src": "inferred", "conf": 0.6 },
+          "bbox_norm": { "v": [0.27, 0.25, 0.46, 0.2], "src": "measured", "conf": 0.85 },
+          "text": {
+            "content": { "v": "ALPHA", "src": "measured", "conf": 0.6, "note": "evidence only, never output copy" },
+            "font_class": { "v": "sans", "src": "inferred", "conf": 0.5 },
+            "size_norm": { "v": 0.15, "src": "measured", "conf": 0.8 },
+            "align": { "v": "center", "src": "inferred", "conf": 0.8 }
+          },
+          "entry": {
+            "type": { "v": "cut", "src": "measured", "conf": 0.9 },
+            "t0": { "v": 0, "src": "measured", "conf": 1 },
+            "dur": { "v": 0, "src": "measured", "conf": 0.9 },
+            "ease": { "v": "none", "src": "assumed", "conf": 0.5 },
+            "dir": { "v": "none", "src": "assumed", "conf": 0.5 }
+          },
+          "exit": {
+            "type": { "v": "cut", "src": "measured", "conf": 0.9 },
+            "t0": { "v": 3000, "src": "measured", "conf": 0.97 },
+            "dur": { "v": 0, "src": "measured", "conf": 0.9 },
+            "ease": { "v": "none", "src": "assumed", "conf": 0.5 },
+            "dir": { "v": "none", "src": "assumed", "conf": 0.5 }
+          },
+          "effects": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# clonemotion: thin dispatcher. Routes subcommands to python / node entrypoints; holds no logic.
+# Exit codes: 0 ok, 1 error, 2 usage, 3 missing dependency.
+set -uo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+if [ -f "$ROOT/.env" ]; then set -a; . "$ROOT/.env"; set +a; fi
+PY="${CM_PYTHON:-python3}"
+
+usage() {
+  cat <<USAGE
+usage: clonemotion <command> [args] [--json] [--force]
+
+commands:
+  doctor        check dependencies and print install commands
+  fixture       generate the synthetic reference video (tests/fixtures/make_reference.py)
+USAGE
+}
+
+need_py() {
+  command -v "$PY" >/dev/null 2>&1 && return 0
+  echo "clonemotion: python not found ($PY). Install Python 3.11+ or set CM_PYTHON." >&2
+  exit 3
+}
+
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  doctor)  need_py; exec "$PY" "$ROOT/engine/doctor.py" "$@" ;;
+  fixture) need_py; exec "$PY" "$ROOT/tests/fixtures/make_reference.py" "$@" ;;
+  -h|--help|help) usage; exit 0 ;;
+  "") usage >&2; exit 2 ;;
+  *)
+    echo "clonemotion: unknown command '$cmd'" >&2; usage >&2
+    case " $* " in *" --json "*) echo '{"ok":false,"error":{"code":"usage","msg":"unknown command"}}' ;; esac
+    exit 2 ;;
+esac
