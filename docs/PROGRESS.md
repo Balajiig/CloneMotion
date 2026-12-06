@@ -450,6 +450,76 @@ Result
 
 Status: done.
 
+## M7.2 - Last detector round (then stop; remaining small-event gaps go to M8 per-element tracking)
+
+Scope: engine/analyzer/beats.py, filmstrip.py, scenes.py (+ cache-key params in pipeline.py and the `sheet --beat`
+range), fixtures and tests. Developed on synthetic ground truth; the real video is a final read-only check.
+
+Plan
+1. Region onset: per-cell activity (cell noise thresholds, caption band masked). Inside a moving run a beat starts
+   where cells become active that were quiet for the last REG_QUIET frames and are not next to anything active then
+   (a moving element only enters neighbouring cells), sustained 2 of 3 frames with enough region energy. Onsets
+   within STAG_GAP ms of the previous onset in the same beat continue it (stagger stays one beat).
+2. Events: per-cell counts of changed pixels (> L levels; L from the clip's noise, floor 16) vs the previous frame
+   and vs 6 frames back. A small sharp change outside major runs (done within 3 frames, quiet before and after,
+   >= EV_AREA of the frame, still different 5 frames later) is a beat of kind `event`; one-frame flashes that
+   revert and sub-size changes are not.
+3. Net change: gray 128 px thumbnails; a continuous beat whose region (its active cells) at end equals its start
+   (mean |diff| < NET_MIN) is dropped. "back to start" only when that region-local net change is below NET_MIN.
+4. Continuity: raw continuous chains joined when the same region (dilated) is active again within CONT_JOIN ms,
+   before the length / fill / decay / net filters (typing with word pauses = one beat).
+5. Transition beat = [t0, t1] exactly; the next beat starts at t1 + 1 (its `first` = the content onset).
+6. Onset: also walked back on the region's own signal (cells of the run's first frames) above its pre-run
+   baseline, so a small eased-in fade starts where its box starts changing, not where the frame signal crosses.
+7. Filmstrips: a beat strip covers f0 to the end of its activity (+ the rest if short), up to 12 tiles with
+   adaptive spacing (dense over the active part); longer rests get gap strips `gap_f<a>-f<b>.jpg`. Coverage
+   (frames inside some strip's range) reported in beats.md and beats.json; target 100 %.
+8. scenes.py: a gradual transition whose middle frames are much blurrier than both ends (Laplacian variance
+   ratio) is `dissolve`; every gradual transition gets `incoming` {type: fly_in | overlay | replace, dir,
+   tilt_deg} from the flow/phase/changed-area measurements already taken (M8 uses it).
+9. Threshold: unchanged rule (median + 3 sigma of the quieter half of the masked frame signal, floor 0.25),
+   documented in beats.md; validated on a clean 360x640@30 and a grain-noise 540x960@25 variant of the new
+   events fixture and on examples/reference.mp4 (truth from its tables).
+Fixture `make_reference.py --events [--noisy]`: 3 scenes with a caption pill: slow pan + a 3-box diagram stagger
+and a pill pop inside it, typing with word pauses, a back-and-forth wiggle (no net change); a blur-dissolve with
+a tilted fly-in, a power3.in kicker fade, "Post" -> "Posted" one-frame event, a one-frame flash, a 2 px dot, a
+slide; a blur-dissolve overlay card, a bar slide. The --captions blip becomes a one-frame flash (reverts).
+
+Result
+- Fixtures (all within +-1 frame of truth unless noted): events clean 11/11 beats (kinds hold, motion x3,
+  continuous | transition, continuous kicker, event, motion | transition, motion); wiggle, flash, 2 px dot not
+  beats; both transitions `dissolve` with incoming fly_in (up, tilt 7.5 deg) / overlay; transition beats end at
+  t1, the next starts at t1 + 1. Noisy 540x960@25 + grain: same 11 beats, kicker +2 (its first 8-bit steps are
+  under the grain), transition ends +-3. Captions 8/8 (eased fade now f203 = its first 8-bit step; the one-frame
+  flash before the slab is skipped). Beats 6/6. examples/reference.mp4: 9/9 vs its tables (dot = own beat at
+  f244, its first >= 0.5 px move). Coverage 100 % on all.
+- Rules added beyond the plan (found on fixtures): per-cell noise median subtracted before everything (grain);
+  per-cell threshold also >= 2 x the 99th percentile of quiet cells (grain tails); trailing edge of a flat element
+  entering the frame is not a new region (row/column span IoU >= 0.6 with a moving group); surge splits need >=
+  50 % of the rise in new cells (an accelerating element is not a new beat); a frame undone by the next one is
+  not a sustained start; region onsets use the quieter half of 4 x BASE frames as baseline; scenes `extent`
+  follows eased tails down to 5 % of the peak (at most half the core run); blur measured per tile against the
+  expected blend energy, and a dissolve must keep >= 30 % of the blend's coarse structure (the render test's
+  dip through a flat colour stays `other`, as before).
+- Threshold: unchanged rule, max(0.25 floor, median + 3 sigma) of the masked frame signal over the quieter half,
+  after each cell's own noise median is removed. Clean clips and the real video: set by the floor (real: median
+  0.052 + 3 x 0.056 = 0.22). Grain clip: cell noise 1.58 removed, then floor. Remaining sensitivity assumption:
+  a change must reach 0.25 mean level on the frame/quadrant signal, or 1.0 on a cell (40 x ~12 px at 320 px
+  decode) for slow change, or > 16 levels on >= 0.02 % of the frame (36 px at 320 wide, ~20 x 20 px at 1080p)
+  for an event; under grain the first sub-level steps of an eased fade are not seen.
+- Real reference (read-only, not tuned on): 49 beats (M7.1: 47): S1 15, S2 2, S3 13, S4 4, S5 10, S6 5.
+  Caption-driven starts 0 (M7.1: 0; band masked); starts within 1 frame of a swap 8 (M7.1: 7); cap 30 (26).
+  Typing f257-307 one beat; strike-through f487 (two short continuous beats, f487/f500); chart line f848-901;
+  "Posted" = event f1565 (465 px, holds); S2.B2 and old S3.B9 not split; S4 diagram split at f1214 (+2 vs f1212);
+  kicker f209 (was 211); old S1.B3 split at f91, old S3.B13 at f1088, old S1.B10 not split; old S3.B4 / S3.B10 /
+  S6.B4 gone, old S1.B12 kept (net d2.8). Transitions: S2, S4, S5 `dissolve`, S3, S6 still `slide` (blur 0.44 /
+  0.43 vs cut 0.35); S5 now f1263/f1267/f1271; incoming fly_in left for all five (coherent flow 0.74-0.85, tilt -3.0..2.9 deg), so the
+  overlay kind is not separated on this video. All transition beats end at t1; coverage 100 % (17 gap strips);
+  beats.json 13.7 KB; forced reruns hash-identical; beats ~92 s forced, 0.1 s cached.
+- Stop rule: no further detector tuning; remaining small-event and incoming-type gaps go to M8 (per-element).
+
+Status: done.
+
 ## Next
 M8: property rows, measured transitions, patterns, captions. M9: verify loop + fidelity levels.
 Earlier candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic

@@ -7,7 +7,13 @@ Adaptive threshold = max(median + k * 1.4826 * MAD, floor). Runs of hot pairs ar
 Refine: decode native fps inside [run - 0.5 s, run + 0.5 s]; the abs-diff extent around the peak gives
 first/last changed frame. <= 2 frames = cut, else gradual (typed by `classify`: blend fit -> fade,
 Farneback radial/coherent flow -> zoom/slide, phase correlation for large global shifts -> slide,
-binary A/B pixels with a moving front -> wipe, else other).
+binary A/B pixels with a moving front -> wipe, else other). A gradual transition whose middle frames are much
+blurrier than a plain blend of its ends (median over tiles of mid / expected blend edge energy < BLUR_X) and is not a zoom is a
+`dissolve` (blur-dissolve), checked before the fade fit; it must keep >= COARSE_MIN of a blend's coarse structure
+(a dip through a flat colour is not a blur). Separately, every gradual transition gets `incoming`, how the new picture arrives:
+fly_in (coherent flow or a consistent global shift; dir + tilt_deg from the flow's rotation), overlay (A -> B changes
+< IN_AREA of the frame: content appears on top of the old picture) or replace. Rotation >= IN_TILT deg of the moving
+pixels also counts as a fly-in (a tilted window under blur has little coherent translation).
 """
 from __future__ import annotations
 
@@ -20,6 +26,8 @@ SMALL_W = 160
 K_MAD, FLOOR = 6.0, 0.05
 MIN_SCENE_MS = 400
 REFINE_MS = 500
+BLUR_X, TAIL, COARSE_MIN = 0.35, 0.05, 0.3
+IN_MOVING, IN_COH, IN_SHIFT, IN_AREA, IN_TILT = 0.1, 0.5, 2.0, 0.7, 3.0
 
 
 def small(frames: np.ndarray, width: int = SMALL_W) -> np.ndarray:
@@ -70,7 +78,9 @@ def candidates(s: np.ndarray, thr: float) -> list[tuple[int, int]]:
 
 
 def extent(d: np.ndarray) -> tuple[int, int, int]:
-    """Given native abs-diffs d[j] (frame j -> j+1), return (peak, first, last) pair indices of the change."""
+    """Given native abs-diffs d[j] (frame j -> j+1), return (peak, first, last) pair indices of the change: the run
+    over 0.3 x peak, then a gradual one (>= 3 pairs) extended while the change stays over max(TAIL x peak, the
+    window's noise median x 3), by at most half the core run: eased blur-dissolves start and end with small steps."""
     peak = int(np.argmax(d))
     lvl = max(0.3 * d[peak], 0.004)
     a = b = peak
@@ -78,6 +88,13 @@ def extent(d: np.ndarray) -> tuple[int, int, int]:
         a -= 1
     while b + 1 < len(d) and (d[b + 1] > lvl or (b + 2 < len(d) and d[b + 2] > lvl and d[b + 1] > lvl / 3)):
         b += 1
+    if b - a >= 2:                        # at most half the core run on each side
+        low, cap = max(TAIL * d[peak], 3 * float(np.median(d)), 0.001), (b - a + 1) // 2
+        a0, b0 = a, b
+        while a - 1 >= max(0, a0 - cap) and d[a - 1] > low and d[a - 1] < d[a]:
+            a -= 1
+        while b + 1 < min(len(d), b0 + cap + 1) and d[b + 1] > low and d[b + 1] < d[b]:
+            b += 1
     return peak, a, b
 
 
@@ -88,7 +105,7 @@ def _flow_stats(seq_gray: list[np.ndarray]) -> dict:
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     rx, ry = xx - (w - 1) / 2, yy - (h - 1) / 2
     rn = np.sqrt(rx ** 2 + ry ** 2) + 1e-6
-    vx, vy, mags, rad, moving, total = [], [], [], [], 0, 0
+    vx, vy, mags, rad, moving, total, rot = [], [], [], [], 0, 0, 0.0
     for a, b in zip(seq_gray[:-1], seq_gray[1:]):
         f = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 3, 15, 3, 5, 1.2, 0)
         m = np.hypot(f[..., 0], f[..., 1])
@@ -100,12 +117,14 @@ def _flow_stats(seq_gray: list[np.ndarray]) -> dict:
             vy.append(f[..., 1][sel])
             mags.append(m[sel])
             rad.append(((f[..., 0] * rx + f[..., 1] * ry) / rn)[sel])
+            rot += float((((rx * f[..., 1] - ry * f[..., 0]) / rn ** 2)[sel]).mean())   # rad per frame pair
     if not mags:
-        return {"moving": 0.0, "coh": 0.0, "radial": 0.0, "vx": 0.0, "vy": 0.0}
+        return {"moving": 0.0, "coh": 0.0, "radial": 0.0, "vx": 0.0, "vy": 0.0, "rot_deg": 0.0}
     vx, vy, mags, rad = map(np.concatenate, (vx, vy, mags, rad))
     mm = float(mags.mean())
     return {"moving": moving / total, "coh": float(np.hypot(vx.mean(), vy.mean()) / mm),
-            "radial": float(rad.mean() / mm), "vx": float(vx.mean()), "vy": float(vy.mean())}
+            "radial": float(rad.mean() / mm), "vx": float(vx.mean()), "vy": float(vy.mean()),
+            "rot_deg": float(np.degrees(rot))}
 
 
 def _phase_shifts(seq_gray: list[np.ndarray]) -> dict:
@@ -129,6 +148,54 @@ def _dir(dx: float, dy: float) -> str:
     if abs(dx) >= abs(dy):
         return "right" if dx > 0 else "left"
     return "down" if dy > 0 else "up"
+
+
+def tile_energy(img: np.ndarray, tiles: int = 4) -> np.ndarray:
+    """Mean squared Laplacian (gray) per tile of a tiles x tiles grid: edge energy."""
+    import cv2
+    lap = cv2.Laplacian(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.CV_64F) ** 2
+    ry = np.linspace(0, lap.shape[0], tiles + 1).astype(int)
+    cx = np.linspace(0, lap.shape[1], tiles + 1).astype(int)
+    return np.array([[lap[ry[i]:ry[i + 1], cx[j]:cx[j + 1]].mean() for j in range(tiles)] for i in range(tiles)])
+
+
+def blur_ratio(a: np.ndarray, mids: list[np.ndarray], b: np.ndarray, beta: list[float]) -> float:
+    """Median over tiles with edges of: least (edge energy of a mid / the energy a plain blend would have,
+    (1 - beta)^2 E_A + beta^2 E_B with the mid's fitted blend weight beta). A crossfade gives >= ~1, a blur-dissolve
+    much less; a small sharp overlay (a caption drawn on top) only moves its own tiles, not the median."""
+    ea, eb = tile_energy(a), tile_energy(b)
+    ok = (ea + eb) > max(1e-6, 0.02 * float((ea + eb).max()))
+    if not ok.any():
+        return 1.0
+    r = []
+    for m, bt in zip(mids, beta):
+        bt = min(max(bt, 0.0), 1.0)
+        exp = (1 - bt) ** 2 * ea + bt ** 2 * eb
+        r.append(tile_energy(m)[ok] / np.maximum(exp[ok], 1e-6))
+    return float(np.median(np.min(r, axis=0)))
+
+
+def coarse_ratio(a: np.ndarray, mids: list[np.ndarray], b: np.ndarray, beta: list[float]) -> float:
+    """Least (coarse 16 x 16 gray variance of a mid / that of a plain blend): a blur keeps the picture's coarse
+    structure (~1), a dip through a flat colour loses it (~0)."""
+    import cv2
+    cv = lambda f: float(cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (16, 16), interpolation=cv2.INTER_AREA)
+                         .astype(np.float64).var())
+    ca, cb = cv(a), cv(b)
+    out = []
+    for m, bt in zip(mids, beta):
+        bt = min(max(bt, 0.0), 1.0)
+        out.append(cv(m) / max((1 - bt) ** 2 * ca + bt ** 2 * cb, 1e-6))
+    return float(min(out))
+
+
+def incoming(fl: dict, pc: dict, changed: float) -> dict:
+    """How the new picture arrives (measured): fly_in (+dir, tilt_deg), overlay or replace."""
+    if fl["moving"] > IN_MOVING and (fl["coh"] > IN_COH or abs(fl["rot_deg"]) >= IN_TILT):
+        return {"type": "fly_in", "dir": _dir(fl["vx"], fl["vy"]), "tilt_deg": round(fl["rot_deg"], 1)}
+    if pc["shift"] >= IN_SHIFT and pc["consistent"] >= 0.8:
+        return {"type": "fly_in", "dir": _dir(pc["dx"], pc["dy"]), "tilt_deg": round(fl["rot_deg"], 1)}
+    return {"type": "overlay" if changed < IN_AREA else "replace", "dir": "none", "tilt_deg": 0.0}
 
 
 def classify(a: np.ndarray, mids: list[np.ndarray], b: np.ndarray, t_ms: list[float] | None = None) -> dict:
@@ -167,6 +234,13 @@ def classify(a: np.ndarray, mids: list[np.ndarray], b: np.ndarray, t_ms: list[fl
                 cy.append(float(ys[isb].mean()))
     out = {"r_fade": round(r_fade, 3), "flow": {k: round(v, 3) for k, v in fl.items()},
            "phase": {k: round(v, 3) for k, v in pc.items()}}
+    blur = blur_ratio(a, mids, b, beta)
+    out["blur"] = round(blur, 3)
+    out["coarse"] = round(coarse_ratio(a, mids, b, beta), 3)
+    out["incoming"] = incoming(fl, pc, float(changed.mean()))
+    if blur < BLUR_X and out["coarse"] >= COARSE_MIN and not (fl["moving"] > 0.1 and abs(fl["radial"]) > 0.5):
+        out.update(type="dissolve", dir="none", conf=round(min(0.9, 1 - blur), 2))
+        return out
     if r_fade < 0.15:
         out.update(type="fade", dir="none", conf=round(min(0.95, 1 - r_fade * 3), 2))
         if t_ms is not None and len(mids) >= 3:

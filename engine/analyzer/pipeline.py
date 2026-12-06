@@ -21,13 +21,14 @@ from engine.common import (ANALYZER_VERSION, EXIT_MISSING_DEP, CliError, fmt_ms,
 STAGES = ("metadata", "frames", "scenes", "sheets", "beats", "colors", "motion", "text", "spec")
 PARAMS = {
     "frames": {"rate_cap": 8, "cv_w": 320},
-    "scenes": {"small_w": 160, "k_mad": 6.0, "floor": 0.05, "min_scene_ms": 400, "refine_ms": 500,
-               "rep_w": 960, "jpeg_q": 88},
+    "scenes": {"v": "2", "small_w": 160, "k_mad": 6.0, "floor": 0.05, "min_scene_ms": 400, "refine_ms": 500,
+               "rep_w": 960, "jpeg_q": 88, "blur_x": [0.35, 0.05, 0.3], "incoming": [0.1, 0.5, 2.0, 0.7, 3.0]},
     "sheets": {"cols": 4, "rows": 3, "max_w": 1600, "max_sheets": 3, "jpeg_q": 85},
-    "beats": {"v": "2", "dec_w": 320, "thumb_w": 64, "grid": [48, 8], "floor": 0.25, "k": 3.0, "merge": 2, "quiet": 4,
+    "beats": {"v": "3", "dec_w": 320, "thumb_w": 64, "grid": [48, 8], "floor": 0.25, "k": 3.0, "merge": 2, "quiet": 4,
               "spike": [3.0, 2.0, 2.0], "e_min": [4.0, 8.0], "state": [3, 5.0], "ambient": [4.0, 3], "surge": [8, 1.5], "stagger": [12, 2, 0.7],
-              "hyst": [1.0, 0.03], "cap": [6.0, 3.0, 4, 0.2, 0.5, 1, 200], "cell_floor": 1.0,
-              "cont": [8, 0.4, 0.3, 4, 0.35], "strip": [12, 360]},
+              "hyst": [1.0, 0.03], "cap": [6.0, 3.0, 4, 0.2, 0.5, 1, 200], "cell_floor": [1.0, 6.0, 99, 2.0],
+              "cont": [8, 0.4, 0.3, 4, 0.35], "strip": [12, 360, 6], "join_net": [500, 1.0, 128],
+              "pix": [[16, 32, 64], 16, 4.0, 6], "event": [0.0002, 12, 3, 0.2], "region": [200, 1.0, 0.2, 250, 100, 0.6, 0.5]},
     "colors": {"k": 5, "thumb_w": 64, "palette_k": 8, "merge_de": 12.0},
     "motion": {"w": 480, "fps": 12, "diff_thr": 40, "eps": 0.01, "settle": 0.006},
     "text": {"grad": "ellipse3", "close": 0.035, "min_density": 0.09},
@@ -323,7 +324,8 @@ def sheet(name: str, start_ms: float | None, end_ms: float | None, fps: float | 
         b = next((b for sc in read_json(bp)["scenes"] for b in sc["beats"] if b["id"] == beat), None)
         if b is None:
             raise CliError(f"unknown beat {beat}", "not_found", fix=f"see {name}/analysis/beats.md for beat ids")
-        f0, f1 = (b["f0"], b["f1"]) if b["first"] is None else (max(b["first"] - 1, 0), min(b["last"] + 1, n - 1))
+        f0, f1 = b.get("strip") or ((b["f0"], b["f1"]) if b["first"] is None else
+                                    (max(b["first"] - 1, 0), min(b["last"] + 1, n - 1)))
     else:
         if start_ms is None or end_ms is None or end_ms <= start_ms:
             raise CliError("give --start MS and --end MS (end > start), or --beat Sn.Bk", "usage", EXIT_USAGE)

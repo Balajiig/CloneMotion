@@ -16,10 +16,17 @@ while that slide is still moving). Truth = first changed frame of each beat (flo
 With --captions it writes captions.mp4 + captions.truth.json: 10 s, 360x640 (9:16), one light scene with a caption
 pill that swaps its text every 600 ms (sharp swap, then a 133 ms word fade) and 6 beats outside it: a slide-in
 (within 200 ms of a swap), a typewriter line and a drawn line (each frame below the activity threshold), a 4-tile
-stagger (200 ms apart) whose last tile is bigger, an eased-in fade (truth = first frame whose box changes >= 1 level), a
-slide that starts 3 frames after a one-frame blip, and a sparse line diagram that exits while a dot floats. Truth: beat start frames, caption swap frames.
+stagger (200 ms apart) whose last tile is bigger, an eased-in fade (truth = first frame whose box changes >= 0.5 level, its first 8-bit step), a
+slide that starts 3 frames after a one-frame flash (visible for one frame only), and a sparse line diagram that exits while a dot floats. Truth: beat start frames, caption swap frames.
 
-usage: make_reference.py [--out DIR] [--beats | --captions] [--json] [--force]
+With --events [--noisy] it writes events.mp4 (or events-noisy.mp4) + truth: 11.5 s, 3 scenes, 9:16, caption pill on
+top. Clean: 360x640 @ 30 fps; noisy: 540x960 @ 25 fps with seeded luminance grain (sigma 3). S1: a slow pan with a
+3-box diagram stagger and a pill pop starting while it moves (new regions), typing with word pauses (one beat), a
+wiggle that returns to its start (no beat). Blur-dissolve with a tilted fly-in -> S2: a power3.in kicker fade,
+"Post" -> "Posted" (one-frame event), a one-frame flash and a 2 px dot (not beats), a slide. Blur-dissolve of a card
+appearing on top -> S3: a bar slide. Truth: beat start frames per scene, non-beats, transitions, caption swaps.
+
+usage: make_reference.py [--out DIR] [--beats | --captions | --events [--noisy]] [--json] [--force]
 Exit codes: 0 ok, 1 error, 2 usage, 3 missing dependency.
 """
 from __future__ import annotations
@@ -111,8 +118,7 @@ CAPTIONS = {
           for k in range(4)],
         {"id": "fade", "kind": "rect", "size": [60, 60], "color": "#3d405b", "at": [0.8, 0.92],
          "motion": {"type": "fade", "t0": 6610, "dur": 900, "ease": "power2.in", "from": 0.0, "to": 1.0}},
-        {"id": "blip", "kind": "rect", "size": [16, 16], "color": "#8d99ae", "at": [0.2, 0.92],
-         "motion": {"type": "fade", "t0": 8040, "dur": 1, "ease": "linear", "from": 0.0, "to": 1.0}},
+        {"id": "blip", "kind": "flash", "size": [16, 16], "color": "#8d99ae", "at": [0.2, 0.92], "t0": 8040},
         {"id": "slab", "kind": "rect", "size": [140, 44], "color": "#81b29a",
          "motion": {"type": "move", "t0": 8143, "dur": 500, "ease": "power2.out", "from": [1.25, 0.62], "to": [0.7, 0.62]}},
         {"id": "float", "kind": "float", "size": [30, 30], "color": "#e07a5f", "at": [0.3, 0.66], "amp": [0.15, 0.03],
@@ -154,7 +160,7 @@ def make_captions(cv2, np, out: Path) -> dict:
         prev, fade_f = None, None
         for i in range(math.floor(fade["motion"]["t0"] * FPS / 1000), n):
             box = frame_at(cv2, np, i)[y:y + h, x:x + w].astype(np.int16)
-            if prev is not None and np.abs(box - prev).mean() >= 1.0:
+            if prev is not None and np.abs(box - prev).mean() >= 0.5:        # its first 8-bit step
                 fade_f = i
                 break
             prev = box
@@ -169,6 +175,194 @@ def make_captions(cv2, np, out: Path) -> dict:
             "band": [c["at"][1] - c["size"][1] / 2 / CAPTIONS["h"], c["at"][1] + c["size"][1] / 2 / CAPTIONS["h"]],
             "beats": [{"what": e, "t0_ms": t, "start_f": starts[e]} for e, t in CAPTIONS["events"]],
             "swaps": swaps, "blip_f": math.floor(8040 * FPS / 1000) + 1}
+
+
+EVENTS = {
+    "variants": {"clean": {"w": 360, "h": 640, "fps": 30, "grain": 0.0},
+                 "noisy": {"w": 540, "h": 960, "fps": 25, "grain": 3.0}},
+    "dur_ms": 11500, "bg": ["#efe9e1", "#dfe7ef"],
+    # gradual transitions: blur peaks mid-way (sigma in px at 360 wide); S3 = S2's end picture + a card on top
+    "trans": [{"t0": 5800, "t1": 6200, "incoming": "fly_in", "tilt": 8.0, "dy": 0.3, "blur": 6.0},
+              {"t0": 9300, "t1": 9700, "incoming": "overlay", "blur": 6.0}],
+    "card": {"at": [0.5, 0.42], "size": [0.72, 0.30], "color": "#3d405b", "head": "#e07a5f"},
+    "elements": [   # sizes in px at 360 wide (scaled with the width); times in ms
+        {"id": "pan", "sc": 1, "kind": "rect", "size": [120, 36], "color": "#2b2d42",
+         "motion": {"type": "move", "t0": 400, "dur": 2200, "ease": "linear", "from": [0.2, 0.1], "to": [0.8, 0.1]}},
+        *[{"id": f"box{k + 1}", "sc": 1, "kind": "pop", "size": [40, 40], "color": "#3d5a80", "at": [0.15 + 0.15 * k, 0.55],
+           "motion": {"type": "pop", "t0": 1500 + 100 * k, "dur": 150, "ease": "power2.out"}} for k in range(3)],
+        {"id": "pill2", "sc": 1, "kind": "pop", "size": [90, 30], "color": "#81b29a", "at": [0.72, 0.36],
+         "motion": {"type": "pop", "t0": 2100, "dur": 200, "ease": "power2.out"}},
+        {"id": "type", "sc": 1, "kind": "type", "text": "post this now", "color": "#3d405b", "at": [0.08, 0.27],
+         "motion": {"type": "type", "t0": 3010, "char_ms": 1000 / 15, "pause_ms": 300}},
+        {"id": "wiggle", "sc": 1, "kind": "wiggle", "size": [24, 10], "color": "#e07a5f", "at": [0.8, 0.62],
+         "motion": {"type": "wiggle", "t0": 4800, "dur": 900, "amp": 0.04}},
+        {"id": "kicker", "sc": 2, "kind": "rect", "size": [80, 24], "color": "#e07a5f", "at": [0.25, 0.2],
+         "motion": {"type": "fade", "t0": 6600, "dur": 700, "ease": "power3.in", "from": 0.0, "to": 1.0}},
+        {"id": "label", "sc": 2, "kind": "swap", "text": ["Post", "Posted"], "color": "#2b2d42", "at": [0.55, 0.45],
+         "t0": 7610},
+        {"id": "flash", "sc": 2, "kind": "flash", "size": [30, 14], "color": "#e07a5f", "at": [0.15, 0.5], "t0": 8010},
+        {"id": "dot", "sc": 2, "kind": "dot", "size": [2, 2], "color": "#2b2d42", "at": [0.5, 0.56], "t0": 8410},
+        {"id": "slide", "sc": 2, "kind": "rect", "size": [110, 36], "color": "#81b29a",
+         "motion": {"type": "move", "t0": 8700, "dur": 500, "ease": "power2.out", "from": [1.25, 0.64], "to": [0.65, 0.64]}},
+        {"id": "bar", "sc": 3, "kind": "rect", "size": [140, 24], "color": "#f2cc8f",
+         "motion": {"type": "move", "t0": 10200, "dur": 500, "ease": "power2.out", "from": [-0.3, 0.42], "to": [0.5, 0.42]}},
+    ],
+    # (scene, what, t_ms): beat starts; the kicker's truth is its first visibly changed frame (box mean >= 0.5 level: its first 8-bit step)
+    "beats": [[1, "hold", 0], [1, "pan", 400], [1, "diagram", 1500], [1, "pill", 2100], [1, "type", 3010],
+              [2, "transition", 5800], [2, "kicker", 6600], [2, "label", 7610], [2, "slide", 8700],
+              [3, "transition", 9300], [3, "bar", 10200]],
+    "not_beats": [["wiggle", 4800], ["flash", 8010], ["dot", 8410]],
+}
+
+
+def ev_draw(cv2, np, sc: int, t: float):
+    """One events-clip scene at t (no transition, no pill). S3 = S2 at t plus the card and S3's elements."""
+    u = W / 360
+    img = np.empty((H, W, 3), np.uint8)
+    img[:] = bgr(EVENTS["bg"][min(sc, 2) - 1])
+    els = [e for e in EVENTS["elements"] if e["sc"] == sc or (sc == 3 and e["sc"] == 2)]
+    for el in els:
+        if sc == 3 and el["sc"] == 3:
+            continue
+        _ev_el(cv2, np, img, el, t, u)
+    if sc == 3:
+        c = EVENTS["card"]
+        x0, y0 = round((c["at"][0] - c["size"][0] / 2) * W), round((c["at"][1] - c["size"][1] / 2) * H)
+        x1, y1 = round((c["at"][0] + c["size"][0] / 2) * W), round((c["at"][1] + c["size"][1] / 2) * H)
+        cv2.rectangle(img, (x0, y0), (x1, y1), bgr(c["color"]), -1)
+        cv2.rectangle(img, (x0, y0), (x1, y0 + round(0.04 * H)), bgr(c["head"]), -1)
+        for el in els:
+            if el["sc"] == 3:
+                _ev_el(cv2, np, img, el, t, u)
+    return img
+
+
+def _ev_el(cv2, np, img, el: dict, t: float, u: float) -> None:
+    col, k = bgr(el["color"]), el["kind"]
+    (cx, cy), alpha = element_state(el, t)
+    px, py = cx * W, cy * H
+    if k in ("rect", "pop", "wiggle", "flash", "dot"):
+        w, h = el["size"][0] * u, el["size"][1] * u
+        m = el.get("motion") or {}
+        if k == "pop":
+            s = progress(m, t) if t >= m["t0"] else 0.0
+            w, h = w * s, h * s
+        elif k == "wiggle":
+            p = min(max((t - m["t0"]) / m["dur"], 0.0), 1.0)
+            px += m["amp"] * W * math.sin(math.pi * p)                    # out and back: ends where it started
+        elif k in ("flash", "dot") and (t < el["t0"] or (k == "flash" and t >= el["t0"] + 1000 / FPS)):
+            return
+        if w < 0.5 or h < 0.5 or alpha <= 0:
+            return
+        layer = img.copy()
+        cv2.rectangle(layer, (round(px - w / 2), round(py - h / 2)), (round(px + w / 2) - 1, round(py + h / 2) - 1), col, -1)
+        img[:] = layer if alpha >= 1 else np.rint(img * (1 - alpha) + layer * alpha).astype(np.uint8)
+    elif k == "type":
+        m = el["motion"]
+        txt, n = el["text"], 0
+        for j in range(len(txt)):                                         # char j at t0 + j * char_ms + pauses
+            if t >= m["t0"] + j * m["char_ms"] + txt[:j].count(" ") * m["pause_ms"]:
+                n = j + 1
+        if n:
+            cv2.putText(img, txt[:n], (round(px), round(py)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 * u, col,
+                        max(1, round(u)), cv2.LINE_AA)
+    elif k == "swap":
+        txt = el["text"][1] if t >= el["t0"] else el["text"][0]
+        cv2.putText(img, txt, (round(px), round(py)), cv2.FONT_HERSHEY_SIMPLEX, 0.7 * u, col, max(2, round(2 * u)),
+                    cv2.LINE_AA)
+
+
+def _blur(cv2, img, sigma: float):
+    return img if sigma < 0.3 else cv2.GaussianBlur(img, (0, 0), sigma)
+
+
+def ev_frame(cv2, np, i: int):
+    t, u = i * 1000 / FPS, W / 360
+    sc = 1 if t < EVENTS["trans"][0]["t0"] else 2 if t < EVENTS["trans"][1]["t0"] else 3
+    img = ev_draw(cv2, np, sc, t)
+    for k, tr in enumerate(EVENTS["trans"]):
+        if tr["t0"] <= t < tr["t1"]:
+            p = ease("power2.inOut", (t - tr["t0"]) / (tr["t1"] - tr["t0"]))
+            sig = tr["blur"] * u * math.sin(math.pi * p)
+            a = _blur(cv2, ev_draw(cv2, np, k + 1, t), sig).astype(np.float64)
+            b = ev_draw(cv2, np, k + 2, t)
+            if tr["incoming"] == "fly_in":                               # the new picture flies up, tilted, as a card
+                M = cv2.getRotationMatrix2D((W / 2, H / 2), tr["tilt"] * (1 - p), 1.0)
+                M[1, 2] += tr["dy"] * H * (1 - p)
+                b = cv2.warpAffine(b, M, (W, H), borderValue=(0, 0, 0))
+                mask = cv2.warpAffine(np.ones((H, W), np.float32), M, (W, H))[..., None]
+                bb = _blur(cv2, b, sig).astype(np.float64)
+                mk = _blur(cv2, mask, sig)[..., None] * p if sig >= 0.3 else mask * p
+                img = np.rint(a * (1 - mk) + bb * mk).astype(np.uint8)
+            else:                                                         # overlay: B = A + a card, dissolved in
+                img = np.rint(a * (1 - p) + _blur(cv2, b, sig).astype(np.float64) * p).astype(np.uint8)
+    img = _pill(cv2, np, img, t, u)
+    g = EVENTS["_grain"]
+    if g:
+        rng = np.random.default_rng(1000 + i)
+        img = np.clip(img + rng.normal(0, g, (H, W, 1)), 0, 255).astype(np.uint8)
+    return img
+
+
+def _pill(cv2, np, img, t: float, u: float):
+    """The CAPTIONS pill (swaps every 600 ms, second word fades in), scaled to the frame."""
+    c = CAPTIONS["pill"]
+    px, py = c["at"][0] * W, c["at"][1] * H
+    w1, w2, a2 = pill_state(t)
+    pw, ph = c["size"][0] * u, c["size"][1] * u
+    cv2.rectangle(img, (round(px - pw / 2), round(py - ph / 2)), (round(px + pw / 2), round(py + ph / 2)), (255, 255, 255), -1)
+    fs, th = 0.7 * u, max(2, round(2 * u))
+    (tw1, th1), _ = cv2.getTextSize(w1 + " ", cv2.FONT_HERSHEY_SIMPLEX, fs, th)
+    (tw2, _), _ = cv2.getTextSize(w2, cv2.FONT_HERSHEY_SIMPLEX, fs, th)
+    x0, yb = round(px - (tw1 + tw2) / 2), round(py + th1 / 2)
+    cv2.putText(img, w1, (x0, yb), cv2.FONT_HERSHEY_SIMPLEX, fs, (40, 40, 40), th, cv2.LINE_AA)
+    if a2 > 0:
+        word = img.copy()
+        cv2.putText(word, w2, (x0 + tw1, yb), cv2.FONT_HERSHEY_SIMPLEX, fs, (60, 60, 200), th, cv2.LINE_AA)
+        img = np.rint(img * (1 - a2) + word * a2).astype(np.uint8)
+    return img
+
+
+def make_events(cv2, np, out: Path, variant: str) -> dict:
+    """Render the EVENTS clip (globals swapped, then restored) and its truth."""
+    v = EVENTS["variants"][variant]
+    g = globals()
+    saved = {k: g[k] for k in ("W", "H", "FPS", "DUR_MS", "N_FRAMES", "frame_at")}
+    try:
+        g.update(W=v["w"], H=v["h"], FPS=v["fps"], DUR_MS=EVENTS["dur_ms"], N_FRAMES=v["fps"] * EVENTS["dur_ms"] // 1000,
+                 frame_at=ev_frame)
+        EVENTS["_grain"] = v["grain"]
+        encode(cv2, np, out)
+        n, fps = N_FRAMES, FPS
+        first = lambda t: math.floor(t * fps / 1000) + 1               # first frame after t (t off the frame grid)
+        kick = next(e for e in EVENTS["elements"] if e["id"] == "kicker")
+        u = W / 360
+        kw, kh = kick["size"][0] * u, kick["size"][1] * u
+        x, y = round(kick["at"][0] * W - kw / 2), round(kick["at"][1] * H - kh / 2)
+        EVENTS["_grain"] = 0.0
+        prev, kick_f = None, None
+        for i in range(first(kick["motion"]["t0"]) - 1, n):
+            box = ev_frame(cv2, np, i)[y:y + round(kh), x:x + round(kw)].astype(np.int16)
+            if prev is not None and np.abs(box - prev).mean() >= 0.5:        # its first 8-bit step
+                kick_f = i
+                break
+            prev = box
+        trs = [{"type": "dissolve", "incoming": tr["incoming"], "f": [first(tr["t0"]), math.ceil(tr["t1"] * fps / 1000) - 1],
+                "mid_ms": (tr["t0"] + tr["t1"]) / 2} for tr in EVENTS["trans"]]
+        c = CAPTIONS["pill"]
+        swaps = [math.ceil((c["t0"] + k * c["every"]) * fps / 1000) for k in range(n)
+                 if c["t0"] + k * c["every"] < EVENTS["dur_ms"]]
+    finally:
+        g.update(saved)
+        EVENTS.pop("_grain", None)
+    beats = []
+    for sc, what, t in EVENTS["beats"]:
+        f = 0 if t == 0 else trs[sc - 2]["f"][0] if what == "transition" else kick_f if what == "kicker" else first(t)
+        beats.append({"scene": sc, "what": what, "t0_ms": t, "start_f": f})
+    return {"gen": GEN_VERSION, "variant": variant, "w": v["w"], "h": v["h"], "fps": fps, "frames": n, "scenes": 3,
+            "beats": beats, "not_beats": [{"what": w, "f": first(t)} for w, t in EVENTS["not_beats"]],
+            "transitions": trs, "swaps": swaps,
+            "band": [c["at"][1] - c["size"][1] / 2 / 640, c["at"][1] + c["size"][1] / 2 / 640]}
 
 
 def make_beats(cv2, np, out: Path) -> dict:
@@ -195,6 +389,8 @@ def ease(name: str, p: float) -> float:
         return p
     if name == "power2.in":
         return p ** 3
+    if name == "power3.in":
+        return p ** 4
     if name == "power2.out":
         return 1 - (1 - p) ** 3
     if name == "power2.inOut":
@@ -276,6 +472,11 @@ def draw_scene(cv2, np, sc: dict, t: float):
             if k:
                 cv2.putText(layer, el["text"][:k], (round(px), round(py)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1,
                             cv2.LINE_AA)
+        elif el["kind"] == "flash":                                    # visible for exactly one frame
+            if el["t0"] <= t < el["t0"] + 1000 / FPS:
+                w, h = el["size"]
+                cv2.rectangle(layer, (round(px - w / 2), round(py - h / 2)), (round(px + w / 2), round(py + h / 2)),
+                              col, -1)
         elif el["kind"] == "float":
             if t >= el["t0"]:
                 ph = 2 * math.pi * (t - el["t0"]) / el["period_ms"]       # an orbit: never stands still
@@ -390,6 +591,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true", help="regenerate even if cached")
     ap.add_argument("--beats", action="store_true", help="write the one-scene beats clip (beats.mp4 + truth)")
     ap.add_argument("--captions", action="store_true", help="write the caption-pill clip (captions.mp4 + truth)")
+    ap.add_argument("--events", action="store_true", help="write the 3-scene events clip (events.mp4 + truth)")
+    ap.add_argument("--noisy", action="store_true", help="with --events: 540x960 @ 25 fps with grain")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -414,8 +617,13 @@ def main(argv: list[str] | None = None) -> int:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    if args.beats or args.captions:
-        name, table, make = ("beats", BEATS, make_beats) if args.beats else ("captions", CAPTIONS, make_captions)
+    if args.events:
+        variant = "noisy" if args.noisy else "clean"
+        name, table = ("events-noisy" if args.noisy else "events"), [EVENTS, CAPTIONS["pill"], variant]
+        make = lambda cv2_, np_, path: make_events(cv2_, np_, path, variant)
+    if args.beats or args.captions or args.events:
+        if not args.events:
+            name, table, make = ("beats", BEATS, make_beats) if args.beats else ("captions", CAPTIONS, make_captions)
         video, truth_path = out / f"{name}.mp4", out / f"{name}.truth.json"
         key = hashlib.sha1(json.dumps([GEN_VERSION, FPS, table], sort_keys=True).encode()).hexdigest()
         if not args.force and video.exists() and truth_path.exists():
