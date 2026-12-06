@@ -1,4 +1,4 @@
-"""Python entrypoint for project/analyzer commands: init, analyze, status, inspect, validate.
+"""Python entrypoint: init, analyze, status, inspect, validate, brand init|validate, storyboard.
 
 Contract: --json -> one compact JSON object on stdout, logs on stderr. Exit 0 ok, 1 error, 2 usage, 3 missing dep.
 """
@@ -33,7 +33,19 @@ def parser() -> argparse.ArgumentParser:
     i = add("inspect", "compact project summary")
     i.add_argument("project")
     i.add_argument("--scene", help="one scene, e.g. S2")
-    add("validate", "check analysis/motion-spec.json against the schema").add_argument("project")
+    add("validate", "check motion-spec, brand.json and storyboard.json (schemas + semantics)").add_argument("project")
+    b = sub.add_parser("brand", help="brand profile: init | validate")
+    bsub = b.add_subparsers(dest="action", required=True, parser_class=_Parser)
+    bi = bsub.add_parser("init", help="write brand/brand.json (template, or copy of --from DIR)")
+    bv = bsub.add_parser("validate", help="schema, assets, contrast >= 4.5, font fallbacks")
+    for p in (bi, bv):
+        p.add_argument("project")
+        p.add_argument("--json", action="store_true")
+        p.add_argument("--force", action="store_true")
+    bi.add_argument("--from", dest="src", help="directory (or brand.json) to copy, with its assets")
+    s = add("storyboard", "draft storyboard from the motion spec + brand (storyboard/draft.json)")
+    s.add_argument("project")
+    s.add_argument("--aspect", default="16:9", help="16:9 | 9:16 | 1:1")
     return ap
 
 
@@ -41,6 +53,12 @@ def run(args) -> dict:
     from engine import project as proj
     if args.cmd == "init":
         return proj.init(args.name, args.force)
+    if args.cmd == "brand":
+        from engine import brand
+        return brand.init(args.project, args.src, args.force) if args.action == "init" else brand.validate(args.project)
+    if args.cmd == "storyboard":
+        from engine import storyboard
+        return storyboard.run(args.project, args.aspect, args.force)
     from engine.analyzer import pipeline as pl
     if args.cmd == "analyze":
         return pl.analyze(args.video, args.project, args.force)

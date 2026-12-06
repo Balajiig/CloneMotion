@@ -1,0 +1,8 @@
+{"id": "product-showcase", "version": "1", "title": "Colour panel wipes in, product slides into it, headline and bullets",
+ "copy": {"headline": {"max": 60, "required": true}, "b1": {"max": 48}, "b2": {"max": 48}, "b3": {"max": 48}},
+ "assets": {"product": {"required": true}},
+ "beats": {
+  "panel": {"type": "wipe", "t": 0.0, "dur": 0.25, "ease": "power2.inOut", "dir": "right"},
+  "product": {"from": "mover", "type": "slide", "t": 0.1, "dur": 0.35, "ease": "power2.out", "dir": "up"},
+  "headline": {"from": "text", "type": "move", "t": 0.3, "dur": 0.25, "ease": "power3.out", "dir": "up"},
+  "bullets": {"type": "move", "t": 0.5, "dur": 0.3, "ease": "power2.out", "dir": "up"}}}

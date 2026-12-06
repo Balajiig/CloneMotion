@@ -1,10 +1,103 @@
 {
-  "v": "storyboard/1",
-  "project": "demo",
-  "aspect": "16:9",
-  "fps": 30,
-  "scenes": [
-    { "id": "B1", "ref_scene": "S1", "template": "typography/kinetic-headline", "params": { "ease": "power2.inOut", "dot": true }, "copy": { "headline": "Brewed slow. Sipped fast." }, "duration_ms": 3000, "narration": { "text": "Brewed slow, sipped fast.", "voice": "af_heart" } },
-    { "id": "B2", "ref_scene": null, "template": "call-to-action", "params": {}, "copy": { "cta": "Shop the harvest" }, "duration_ms": 2000 }
-  ]
+ "v": "storyboard/1",
+ "project": "demo",
+ "aspect": "16:9",
+ "fps": 30,
+ "scenes": [
+  {
+   "id": "B1",
+   "ref_scene": "S1",
+   "template": "kinetic-typography",
+   "params": {
+    "colors": {
+     "bg": "#0f1f1a",
+     "text": "#ffffff",
+     "primary": "#1f6f50",
+     "accent": "#e07a5f"
+    },
+    "fonts": {
+     "headline": "heading",
+     "body": "body"
+    },
+    "assets": {
+     "logo": "logo-white.svg"
+    },
+    "transition_in": {
+     "type": "cut",
+     "dur_ms": 0
+    },
+    "beats": {
+     "headline": {
+      "type": "move",
+      "t_ms": 150,
+      "dur_ms": 900,
+      "ease": "power3.out",
+      "dir": "up",
+      "src": "assumed",
+      "conf": 0.3
+     },
+     "accent": {
+      "type": "move",
+      "t_ms": 500,
+      "dur_ms": 2000,
+      "ease": "power2.inOut",
+      "dir": "right",
+      "path": [
+       [
+        0.2,
+        0.7
+       ],
+       [
+        0.85,
+        0.7
+       ]
+      ],
+      "ref": "S1.e2",
+      "src": "measured",
+      "conf": 0.94
+     }
+    },
+    "seed": 12345
+   },
+   "copy": {
+    "headline": "Brewed slow. Sipped fast."
+   },
+   "duration_ms": 3000,
+   "narration": {
+    "text": "Brewed slow, sipped fast.",
+    "voice": "af_heart"
+   }
+  },
+  {
+   "id": "B2",
+   "ref_scene": null,
+   "template": "call-to-action",
+   "params": {
+    "colors": {
+     "bg": "#0f1f1a",
+     "text": "#ffffff",
+     "primary": "#1f6f50",
+     "accent": "#e07a5f"
+    },
+    "fonts": {
+     "headline": "heading",
+     "body": "body"
+    },
+    "assets": {
+     "logo": "logo-white.svg"
+    },
+    "transition_in": {
+     "type": "cut",
+     "dur_ms": 0
+    },
+    "beats": {},
+    "seed": 7
+   },
+   "copy": {
+    "headline": "Small-batch tea, delivered.",
+    "cta": "Shop the harvest"
+   },
+   "duration_ms": 2000
+  }
+ ]
 }

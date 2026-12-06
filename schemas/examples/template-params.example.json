@@ -1,0 +1,8 @@
+{"colors": {"bg": "#0f1f1a", "text": "#ffffff", "primary": "#1f6f50", "accent": "#e07a5f"},
+ "fonts": {"headline": "heading", "body": "body"},
+ "assets": {"logo": "logo-white.svg"},
+ "transition_in": {"type": "cut", "dur_ms": 0},
+ "beats": {"headline": {"type": "move", "t_ms": 150, "dur_ms": 900, "ease": "power3.out", "dir": "up", "src": "assumed", "conf": 0.3},
+           "accent": {"type": "move", "t_ms": 500, "dur_ms": 2000, "ease": "power2.inOut", "dir": "right",
+                      "path": [[0.2, 0.7], [0.85, 0.7]], "ref": "S1.e2", "src": "measured", "conf": 0.94}},
+ "seed": 12345}

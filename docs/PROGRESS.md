@@ -106,5 +106,65 @@ Status: done.
   - Exit motions are only fitted when the element is still between entry and exit.
   - Scale/rotate entries are not detected yet; effects[] is empty.
 
+## M3 - Brand profile, mapping, motion templates, storyboard
+
+Plan
+1. `brand init <project> [--from DIR]` writes brand/brand.json (template, or a copy of DIR's profile + assets).
+   `brand validate <project>`: schema, assets exist under brand/, text/background contrast >= 4.5 (WCAG),
+   every font has fallbacks and resolves (local file or installed family, else warning).
+   Sample invented brand in tests/fixtures/brand/ (own SVG logo/product/images, system fonts).
+2. engine/brand.py mapping: reference roles from the spec (bg per scene; primary/accent/text from the palette)
+   -> brand colours by chroma/luminance rank. The text colour is the brand colour with the best contrast
+   (>= 4.5 or warning). font_class -> brand font role (display/sans headline -> heading, body/serif -> body,
+   mono -> mono). Asset slots (logo/product/image) are filled only from the profile; reference pixels are
+   never referenced (the page loader serves only engine/, templates/, dist/, vendor and brand/).
+3. engine/motion/src (TS): types.ts (SceneConfig {id, duration_ms, params}, Ctx, SceneModule.build(config,
+   tl, ctx) -> tl), prng.ts (mulberry32), runtime.ts (reads window.__CM_CONFIG__, sizes the stage, loads the
+   template HTML/CSS, sets brand CSS vars/fonts/assets, waits for fonts.ready + image decode, builds one paused
+   timeline, exposes window.__cm = {ready, duration_ms, seek(tMs), snapshot()}). engine/motion/page.html + base.css.
+   Compiled by tsc into dist/ (gitignored): `npm run build:motion`.
+4. Five templates in templates/<id>/{template.html, template.css, template.ts, template.json}: kinetic-typography,
+   logo-reveal, product-showcase, image-reveal (split screen), call-to-action. template.json declares copy
+   slots (+ max length), asset slots and beats (defaults as fractions of the duration). Layout uses container
+   units (cqw/cqh/cqmin) on a size container, plus per-aspect rules for 16:9, 9:16 and 1:1.
+5. `storyboard <project> [--aspect]`: deterministic draft (storyboard/draft.json + draft.md). It picks a
+   template per reference scene (roles + motion heuristics, last scene -> CTA) and copies duration,
+   transition, entry eases/directions/offsets into beats, brand colours/fonts/assets into params and brand
+   messaging into copy. It writes storyboard.json only if absent (or with --force); Claude edits that file
+   (workflows/storyboard.md). `validate` also checks brand.json + storyboard.json (schema, template exists,
+   params schema, copy slots/lengths, contrast, copy never equals reference text).
+6. Tests: schemas (brand, storyboard, template params), colour mapping, contrast, brand validate (good/bad),
+   storyboard draft on the fixture, and per-template seek determinism in Chromium for all 3 aspects (same t
+   twice / after other seeks / across reloads = same DOM style snapshot; slots inside the frame).
+
+Status: done.
+
+### M3 result
+- Sample brand "Fernhollow" (invented; own SVG mark, product, images; DejaVu system fonts): `brand validate` OK,
+  text/bg contrast 15.37. Negative cases tested: low contrast, missing asset, SVG with external ref, path
+  escaping brand/, empty fallbacks.
+- Fixture storyboard: S1->kinetic-typography, S2->product-showcase (square slides down: power1.out +300 ms,
+  measured beat), S3->image-reveal (bar enters left: the wipe takes its timing and direction), S4->call-to-action
+  (title fade +291/625 ms linear). Scene bgs navy/orange/teal/indigo -> brand dark green/amber/cream/green;
+  text contrast 5.7-15.4. `validate` checks spec + brand + storyboard: all valid.
+- Templates: deterministic in Chromium for 5 templates x 3 aspects. The same t gives the same style snapshot
+  twice, after seeking to the end, and across page loads. With max-length copy every slot stays in frame
+  (bounded copy boxes shrink in fixed steps via [data-fit]).
+- Tests: 111 pass with jsonschema + GSAP + tsc. Without them: 74 pass, 30 skip (each with its install command).
+- Deviations / notes:
+  - dist/ (tsc output) is generated, not committed: `npm i && npm run build:motion` (typescript devDependency).
+    This session compiled with a local tsc from another project via CM_TSC and tested with a local GSAP 3.15.1
+    via CM_GSAP. Nothing was copied into the repo; engine/vendor/ is still empty until `npm run vendor:gsap`.
+  - The test host uses Python Playwright request routing (Node playwright is not installed yet). It serves only
+    engine/motion, dist/, templates/*/template.{html,css,json}, vendor GSAP and brand/; anything else is a 404.
+  - templates/typography/ became templates/kinetic-typography/; templates/image-reveal/ was added (not in the
+    CLAUDE.md family list). templates/transitions/ is left for M4.
+  - transition_in is carried in params but not rendered: scene-to-scene transitions belong to composition (M4).
+  - Draft copy is placeholder brand messaging; Claude writes the final copy (workflows/storyboard.md).
+- Known limits: template choice is heuristic (roles + mover geometry). Exits are not mapped (scenes end on
+  their hold). kinetic-typography has no bounded copy box, so very long headlines in 9:16 rely on wrapping.
+  docs/ARCHITECTURE.md was not updated (outside this milestone's read list).
+
 ## Next
-M3 - Brand profile + storyboard (brand intake, template mapping from spec scenes).
+M4 - Animate + preview: compose storyboard scenes on one timeline with transitions (templates/transitions),
+per-scene render key, Node Playwright frame capture -> 480p/15 fps preview MP4 + preview contact sheet.

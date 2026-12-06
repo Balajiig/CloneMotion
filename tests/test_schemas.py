@@ -5,7 +5,7 @@ import pytest
 from conftest import ROOT
 
 jsonschema = pytest.importorskip("jsonschema")
-NAMES = ["motion-spec", "brand-profile", "storyboard", "project-manifest"]
+NAMES = ["motion-spec", "brand-profile", "storyboard", "project-manifest", "template-params"]
 
 
 def load(p):

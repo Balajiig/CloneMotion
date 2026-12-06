@@ -1,0 +1,7 @@
+{"id": "logo-reveal", "version": "1", "title": "Ring draws on, logo pops in, tagline rises",
+ "copy": {"tagline": {"max": 90, "required": true}},
+ "assets": {"logo": {"required": true}},
+ "beats": {
+  "ring": {"type": "draw", "t": 0.04, "dur": 0.4, "ease": "power2.inOut"},
+  "logo": {"from": "logo", "type": "pop", "t": 0.22, "dur": 0.25, "ease": "back.out"},
+  "tagline": {"from": "text", "type": "move", "t": 0.5, "dur": 0.25, "ease": "power2.out", "dir": "up"}}}

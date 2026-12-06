@@ -5,16 +5,24 @@
   "description": "CLI agent: reference 2D motion video -> motion spec -> original branded MP4",
   "type": "module",
   "license": "MIT",
-  "bin": { "clonemotion": "bin/clonemotion" },
-  "engines": { "node": ">=20" },
+  "bin": {
+    "clonemotion": "bin/clonemotion"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "doctor": "bin/clonemotion doctor",
     "vendor:gsap": "node scripts/vendor-gsap.mjs",
     "fixture": "bin/clonemotion fixture",
-    "test": "python3 -m pytest -q"
+    "test": "python3 -m pytest -q",
+    "build:motion": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "gsap": "^3.15.1",
     "playwright": "1.48.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
   }
 }

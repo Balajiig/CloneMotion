@@ -13,10 +13,13 @@ usage: clonemotion <command> [args] [--json] [--force]
 commands:
   doctor                         check dependencies and print install commands
   init <name>                    create projects/<name>/ with a manifest
-  analyze <video> [--project N]  metadata, sampling, frames, contact sheets, palette (cached)
+  analyze <video> [--project N]  full analysis chain -> analysis/motion-spec.json (cached)
   status <project>               stage table: done / stale / missing
   inspect <project> [--scene S2] compact summary
-  validate <project>             check analysis/motion-spec.json against the schema
+  validate <project>             check motion-spec, brand.json, storyboard.json (schemas + semantics)
+  brand init <project> [--from DIR]   write brand/brand.json (template or copy of DIR)
+  brand validate <project>       assets exist, text/bg contrast >= 4.5, font fallbacks
+  storyboard <project> [--aspect 16:9|9:16|1:1]  draft storyboard from spec + brand
   fixture                        generate the synthetic reference video (tests/fixtures/make_reference.py)
 USAGE
 }
@@ -30,7 +33,7 @@ need_py() {
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   doctor)  need_py; exec "$PY" "$ROOT/engine/doctor.py" "$@" ;;
-  init|analyze|status|inspect|validate)
+  init|analyze|status|inspect|validate|brand|storyboard)
            need_py; PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m engine.cli "$cmd" "$@" ;;
   fixture) need_py; exec "$PY" "$ROOT/tests/fixtures/make_reference.py" "$@" ;;
   -h|--help|help) usage; exit 0 ;;

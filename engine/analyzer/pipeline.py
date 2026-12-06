@@ -360,8 +360,26 @@ def human(summary: dict) -> str:
             "sheets   " + " ".join(summary["sheets"]),
             "stages   " + " ".join(f"{k}={v}" for k, v in summary["stages"].items())])
     if c == "validate":
-        if summary["ok"]:
-            return f"{summary['file']}: valid ({summary['scenes']} scenes)"
-        return f"{summary['file']}: {len(summary['errors'])} error(s)\n" + "\n".join(
-            f"  {e['path']}: {e['msg']}" for e in summary["errors"])
+        lines = [f"{f['file']}: " + ("valid" if f["ok"] else "INVALID") + (f" ({f['scenes']} scenes)" if "scenes" in f else "")
+                 for f in summary["files"]]
+        lines += [f"  error {e['file']} {e['path']}: {e['msg']}" for e in summary["errors"]]
+        lines += [f"  warning {w['file']} {w['path']}: {w['msg']}" for w in summary.get("warnings", [])]
+        return "\n".join(lines)
+    if c == "brand validate":
+        lines = [f"{summary['file']}: " + ("valid" if summary["ok"] else "INVALID") + f"  text/bg contrast {summary['contrast']}"]
+        lines += [f"  error {e['path']}: {e['msg']}" for e in summary["errors"]]
+        return "\n".join(lines + [f"  warning {w['path']}: {w['msg']}" for w in summary["warnings"]])
+    if c == "brand init":
+        return f"brand profile {summary['path']}" + (" (already existed)" if summary.get("cached") else
+                                                     " (template: edit it, add assets)" if summary.get("template") else
+                                                     f" ({summary['copied']} files copied)")
+    if c == "storyboard":
+        lines = [f"storyboard {summary['project']} {summary['aspect']}: draft {summary['draft']} table {summary['table']}"
+                 + ("" if summary["storyboard_written"] else "  (kept existing storyboard.json; --force overwrites)")]
+        lines += [f"  {b} <- {r} {t} {fmt_ms(d)}" for b, r, t, d in summary["scenes"]]
+        lines += [f"  warning: {w}" for w in summary["warnings"]]
+        lines += [f"  error {e['path']}: {e['msg']}" for e in summary["errors"]]
+        if not summary["schema_checked"]:
+            lines.append("  schema not checked: python3 -m pip install jsonschema")
+        return "\n".join(lines)
     return str(summary)

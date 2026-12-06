@@ -18,15 +18,8 @@ FAMILY = {"power2.inOut": "ease-in-out", "power2.out": "ease-out", "linear": "li
 
 
 @pytest.fixture(scope="module")
-def proj(tmp_path_factory, reference):
-    env = {**os.environ, "CM_PROJECTS": str(tmp_path_factory.mktemp("p"))}
-    p = subprocess.run([CM, "analyze", str(reference[0]), "--project", "rv", "--json"], env=env,
-                       capture_output=True, text=True, timeout=600)
-    assert p.returncode == 0, p.stderr
-    pdir = os.path.join(env["CM_PROJECTS"], "rv")
-    load = lambda f: json.load(open(os.path.join(pdir, "analysis", f)))
-    truth = json.loads(reference[1].read_text())
-    return {"env": env, "pdir": pdir, "load": load, "truth": truth}
+def proj(analyzed):
+    return analyzed
 
 
 # scenes / transitions vs truth -------------------------------------------------------------------------------

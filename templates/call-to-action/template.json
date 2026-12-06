@@ -1,0 +1,7 @@
+{"id": "call-to-action", "version": "1", "title": "Logo, closing headline, CTA button pops then pulses until the end",
+ "copy": {"headline": {"max": 60, "required": true}, "cta": {"max": 28, "required": true}},
+ "assets": {"logo": {}},
+ "beats": {
+  "logo": {"from": "logo", "type": "scale", "t": 0.04, "dur": 0.22, "ease": "power2.out", "dir": "in"},
+  "headline": {"from": "text", "type": "move", "t": 0.14, "dur": 0.28, "ease": "power3.out", "dir": "up"},
+  "button": {"type": "pop", "t": 0.45, "dur": 0.18, "ease": "back.out"}}}

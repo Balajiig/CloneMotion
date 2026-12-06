@@ -1,0 +1,8 @@
+.lr { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.lr-mark { position: relative; width: 34cqmin; height: 34cqmin; }
+.lr-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.lr-ring circle { fill: none; stroke: var(--cm-accent); stroke-width: 2; stroke-dasharray: 100 110; stroke-dashoffset: 0; }
+.lr-logo { position: absolute; left: 18%; top: 18%; width: 64%; height: 64%; object-fit: contain; }
+.lr-tagline { margin-top: 6cqmin; max-width: 80cqw; text-align: center; font-size: 5.5cqmin; }
+.cm-stage[data-aspect="9:16"] .lr-mark { width: 50cqmin; height: 50cqmin; }
+.cm-stage[data-aspect="9:16"] .lr-tagline { font-size: 7cqmin; }

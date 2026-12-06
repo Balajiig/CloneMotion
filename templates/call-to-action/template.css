@@ -1,0 +1,8 @@
+.cta { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 5cqmin; text-align: center; }
+.cta-logo { height: 14cqmin; width: 14cqmin; object-fit: contain; }
+.cta-headline { font-size: 8cqmin; max-width: 84cqw; }
+.cta-button { display: inline-block; font-family: var(--cm-font-cta); font-weight: 700; font-size: 4.4cqmin;
+  padding: 2.2cqmin 5.5cqmin; border-radius: 999px; background: var(--cm-accent); color: var(--cm-on-accent); }
+.cm-stage[data-aspect="9:16"] .cta-headline { font-size: 10cqmin; }
+.cm-stage[data-aspect="9:16"] .cta-button { font-size: 5.5cqmin; }

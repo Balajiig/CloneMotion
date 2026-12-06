@@ -148,6 +148,19 @@ def check_gsap():
     return row("gsap (vendored)", False, fix=fix, note="engine/vendor/gsap.min.js absent")
 
 
+def check_motion_build():
+    """TypeScript compiler + compiled scene runtime (dist/ is generated, not committed)."""
+    tsc = (ROOT / "node_modules" / ".bin" / "tsc").exists()
+    rows = [row("typescript (tsc)", tsc, fix="npm i")]
+    srcs = [*(ROOT / "engine" / "motion" / "src").glob("*.ts"), *(ROOT / "templates").glob("*/template.ts")]
+    outs = [ROOT / "dist" / f.relative_to(ROOT).with_suffix(".js") for f in srcs if not f.name.endswith(".d.ts")]
+    fresh = bool(outs) and all(o.exists() and o.stat().st_mtime >= s.stat().st_mtime for o, s in
+                               zip(outs, [f for f in srcs if not f.name.endswith(".d.ts")]))
+    rows.append(row("motion build (dist/)", fresh, fix="npm run build:motion" if tsc else "npm i && npm run build:motion",
+                    note="" if fresh else "dist/ missing or older than engine/motion, templates"))
+    return rows
+
+
 def check_kokoro():
     r = check_py_module("kokoro_onnx", "kokoro-onnx", required=False, fix_pkg="kokoro-onnx soundfile")
     r["name"] = "kokoro (voice)"
@@ -177,6 +190,7 @@ def collect() -> list[dict]:
         check_py_module("pytest", "pytest"),
         *check_playwright(),
         check_gsap(),
+        *check_motion_build(),
         check_kokoro(),
     ]
     return rows

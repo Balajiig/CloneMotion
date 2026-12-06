@@ -1,0 +1,8 @@
+{"id": "kinetic-typography", "version": "1", "title": "Per-word headline entry, supporting line, travelling accent dot",
+ "copy": {"headline": {"max": 60, "required": true}, "sub": {"max": 90}},
+ "assets": {},
+ "beats": {
+  "headline": {"from": "text", "type": "move", "t": 0.05, "dur": 0.3, "ease": "power3.out", "dir": "up"},
+  "sub": {"type": "fade", "t": 0.4, "dur": 0.2, "ease": "power2.out"},
+  "accent": {"from": "mover", "type": "move", "t": 0.15, "dur": 0.65, "ease": "power2.inOut", "dir": "right",
+             "path": [[0.2, 0.8], [0.8, 0.8]]}}}

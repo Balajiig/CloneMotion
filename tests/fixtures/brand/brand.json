@@ -1,0 +1,23 @@
+{
+  "v": "brand-profile/1",
+  "name": "Fernhollow",
+  "logo": { "path": "logo.svg", "path_on_dark": "logo-light.svg", "min_height_norm": 0.08, "clearspace_ratio": 0.5 },
+  "colors": { "primary": "#2f6d4f", "secondary": "#f4ead5", "accent": "#f2a541", "background": "#10231b", "text": "#fbf7ee" },
+  "fonts": {
+    "heading": { "family": "DejaVu Sans", "weights": [700], "fallbacks": ["Arial", "sans-serif"] },
+    "body": { "family": "DejaVu Serif", "weights": [400], "fallbacks": ["Georgia", "serif"] },
+    "mono": { "family": "DejaVu Sans Mono", "weights": [400], "fallbacks": ["monospace"] }
+  },
+  "images": [
+    { "path": "images/hills.svg", "alt": "layered green hills at dusk", "tags": ["landscape"] },
+    { "path": "images/grain.svg", "alt": "abstract seed pattern", "tags": ["texture"] }
+  ],
+  "product_images": [{ "path": "products/bottle.svg", "alt": "Fernhollow cold-pressed juice bottle", "tags": ["hero"] }],
+  "messaging": {
+    "headline": "Pressed this morning.",
+    "tagline": "Cold-pressed juice from valley farms.",
+    "bullets": ["Picked within 24 hours", "Nothing added", "Glass bottles, returned and refilled"]
+  },
+  "cta": { "text": "Order a crate", "url": "https://example.com/fernhollow" },
+  "guidelines": { "do": ["Lead with freshness"], "dont": ["Recolour the leaf mark", "Use all-caps body copy"] }
+}

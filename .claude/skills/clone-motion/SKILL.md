@@ -15,15 +15,21 @@ Load **one** workflow file at a time from `workflows/` when its intent is active
 - Reverse-engineering: scene cuts (±1 frame) and transition typing (cut/fade/wipe/slide/zoom/other),
   per-scene bg + element tracks, entry/exit with fitted GSAP eases, text regions (no OCR),
   `motion-spec.json` + `scenes.md`, `validate`.
-- Not yet: brand, storyboard, animate, render, voice, QA. Say so plainly; do not improvise them by hand.
+- Brand profile (init/validate: assets, contrast ≥ 4.5, font fallbacks). Storyboard draft: each reference scene
+  mapped to one of 5 templates (kinetic-typography, logo-reveal, product-showcase, image-reveal, call-to-action)
+  with the reference's durations, eases, directions and brand colours/fonts/assets. Claude writes the copy.
+- Templates are deterministic GSAP scenes (`window.__cm.seek`) for 16:9 / 9:16 / 1:1.
+- Not yet: animate (compose), render to MP4, voice, QA compare. Say so plainly; do not improvise them by hand.
 
 ## Intent → workflow
 | User intent | Workflow | Status |
 |---|---|---|
 | "analyse this video", "what happens in this reference", contact sheets, palette | `workflows/analyze.md` | available |
 | "reverse-engineer the timing/easing", "build the motion spec", "what eases does it use" | `workflows/reverse-engineer.md` | available |
-| "clone this motion style", "generate a branded video from this" | `analyze.md` → `reverse-engineer.md`, then stop and report what is available | partial |
-| brand, storyboard, animate, voice, render, qa-compare, troubleshoot | (later milestones) | not built |
+| "use our brand", "here is our logo/colours/fonts", brand setup | `workflows/brand.md` | available |
+| "storyboard it", "map scenes to templates", "write the copy" | `workflows/storyboard.md` | available |
+| "clone this motion style", "generate a branded video from this" | `analyze.md` → `reverse-engineer.md` → `brand.md` → `storyboard.md`, then stop and report (no MP4 yet) | partial |
+| animate, voice, render, qa-compare, troubleshoot | (later milestones) | not built |
 
 ## Invariants (never break)
 1. Evidence vs inference: every spec value carries `src` = measured | inferred | assumed and `conf` 0-1.
@@ -42,7 +48,10 @@ bin/clonemotion init <name>                           # projects/<name>/ + manif
 bin/clonemotion analyze <video> [--project <name>] [--force] [--json]
 bin/clonemotion status <project> [--json]             # done / stale / missing per stage
 bin/clonemotion inspect <project> [--scene S2] [--json]
-bin/clonemotion validate <project> [--json]           # motion-spec vs schema; exit 1 invalid, 3 no jsonschema
+bin/clonemotion validate <project> [--json]           # spec + brand + storyboard; exit 1 invalid, 3 no jsonschema
+bin/clonemotion brand init <project> [--from DIR]     # brand/brand.json (template or copy + assets)
+bin/clonemotion brand validate <project> [--json]     # assets, contrast >= 4.5, font fallbacks
+bin/clonemotion storyboard <project> [--aspect 16:9|9:16|1:1] [--force] [--json]   # draft.json/.md
 ```
 All commands: `--json` → one compact JSON object on stdout, logs on stderr; idempotent; `--force` recomputes.
 Exit codes: 0 ok · 1 error (e.g. file not found, unreadable video) · 2 usage · 3 missing dependency.
@@ -51,7 +60,8 @@ Exit codes: 0 ok · 1 error (e.g. file not found, unreadable video) · 2 usage �
 `projects/<name>/{input,analysis,brand,storyboard,scenes,audio,render,cache}` + `manifest.json`.
 Analysis outputs: `analysis/scenes.md` (read this), `motion-spec.json`, `scenes.json`, `elements.json`,
 `text.json`, `palette.json`, `meta.json`, `sheets/sheet-NN.jpg`, `frames/<Sn>_<ms>ms.jpg` (rest frames).
-Claude's only hand-written file: `analysis/annotations.json` (roles/text/font/layer, src inferred).
+Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer, src inferred),
+`brand/brand.json` (from the user's material) and `storyboard/storyboard.json` (copy + tweaks on the draft).
 
 ## QA checklist (before reporting analysis results)
 - [ ] `status` shows every analysis stage `done` (none `stale`/`missing`).
@@ -60,6 +70,7 @@ Claude's only hand-written file: `analysis/annotations.json` (roles/text/font/la
 - [ ] Palette top colours match what the sheets show; fades produce blended in-between colours (expected).
 - [ ] Every claim in the report is labelled measured / inferred / assumed.
 - [ ] Viewed ≤3 images; quoted timestamps from tile labels or `inspect`, not guessed.
+- [ ] Storyboard: `validate` passes; copy is original (brand messaging only); measured beats kept.
 
 ## Error recovery
 | Symptom | Cause | Action |
@@ -72,3 +83,5 @@ Claude's only hand-written file: `analysis/annotations.json` (roles/text/font/la
 | wrong scene split / missed element | detector limits (flash, gradient bg, overlap) | report it; never hand-edit generated JSON |
 | `validate` exit 1 | bad annotation enum or corrupted spec | fix annotations.json, rerun `analyze` |
 | `annotation for unknown element` | stale ids after re-analysis | re-read ids via `inspect --scene` |
+| exit 1, `bad_brand` on storyboard | brand.json errors | `brand validate`, fix per `workflows/brand.md` |
+| doctor: `motion build (dist/)` missing | TS not compiled | relay `npm i && npm run build:motion` |

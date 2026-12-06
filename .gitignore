@@ -5,3 +5,4 @@ __pycache__/
 projects/
 tests/fixtures/out/
 *.tmp
+dist/

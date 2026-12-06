@@ -1,0 +1,13 @@
+.ir { position: absolute; inset: 0; }
+.ir-media { position: absolute; left: 0; top: 0; width: 50cqw; height: 100cqh; overflow: hidden; }
+.ir-img { width: 100%; height: 100%; object-fit: cover; }
+.ir-copy { position: absolute; left: 56cqw; right: 6cqw; top: 6cqh; height: 88cqh; display: flex; flex-direction: column;
+  justify-content: safe center; align-items: flex-start; }
+.ir-bar { display: block; width: 14cqmin; height: 1.4cqmin; background: var(--cm-accent); margin-bottom: 4cqmin; }
+.ir-headline { font-size: calc(7.5cqmin * var(--cm-fit, 1)); }
+.ir-sub { margin-top: 3cqmin; font-size: calc(3.8cqmin * var(--cm-fit, 1)); line-height: 1.35; opacity: 0.92; }
+.cm-stage:is([data-aspect="9:16"], [data-aspect="1:1"]) .ir-media { width: 100cqw; height: 50cqh; }
+.cm-stage:is([data-aspect="9:16"], [data-aspect="1:1"]) .ir-copy { left: 8cqw; right: 8cqw; top: 53cqh; height: 44cqh; }
+.cm-stage[data-aspect="9:16"] .ir-headline { font-size: calc(9.5cqmin * var(--cm-fit, 1)); }
+.cm-stage[data-aspect="9:16"] .ir-sub { font-size: calc(4.8cqmin * var(--cm-fit, 1)); }
+.cm-stage[data-aspect="1:1"] .ir-headline { font-size: calc(6.5cqmin * var(--cm-fit, 1)); }

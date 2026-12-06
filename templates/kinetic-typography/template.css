@@ -1,0 +1,9 @@
+.kt { position: absolute; inset: 0; }
+.kt-copy { position: absolute; left: 8cqw; right: 8cqw; top: calc(var(--cm-y) * 100cqh); transform: translateY(-50%);
+  text-align: var(--cm-align); }
+.kt-headline { font-size: 10cqmin; color: var(--cm-text); }
+.kt-sub { margin-top: 3cqmin; font-size: 4cqmin; line-height: 1.3; opacity: 0.92; }
+.kt-dot { position: absolute; left: 20%; top: 80%; width: 5cqmin; height: 5cqmin; border-radius: 50%;
+  background: var(--cm-accent); opacity: 0; }
+.cm-stage[data-aspect="9:16"] .kt-headline { font-size: 13cqmin; }
+.cm-stage[data-aspect="9:16"] .kt-sub { font-size: 5cqmin; }
