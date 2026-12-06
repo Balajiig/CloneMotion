@@ -15,6 +15,9 @@ commands:
   init <name>                    create projects/<name>/ with a manifest
   analyze <video> [--project N]  full analysis chain -> analysis/motion-spec.json (cached)
   status <project>               stage table: done / stale / missing
+  beats <project>                beats per scene from a native-fps activity curve -> analysis/beats.md + filmstrips
+  sheet <project> --start MS --end MS [--fps N] [--crop x,y,w,h] [--tiles <=12] [--beat Sn.Bk]
+                                 labelled filmstrip of exact frames (cached) -> analysis/sheets/range/<key>.jpg
   inspect <project> [--scene S2] compact summary
   validate <project>             check motion-spec, brand.json, storyboard.json (schemas + semantics)
   brand init <project> [--from DIR]   write brand/brand.json (template or copy of DIR)
@@ -41,7 +44,7 @@ need_py() {
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   doctor)  need_py; exec "$PY" "$ROOT/engine/doctor.py" "$@" ;;
-  init|analyze|status|inspect|validate|brand|storyboard|voice|generate|render|validate-video|compare|demo)
+  init|analyze|status|inspect|beats|sheet|validate|brand|storyboard|voice|generate|render|validate-video|compare|demo)
            need_py; PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m engine.cli "$cmd" "$@" ;;
   fixture) need_py; exec "$PY" "$ROOT/tests/fixtures/make_reference.py" "$@" ;;
   -h|--help|help) usage; exit 0 ;;

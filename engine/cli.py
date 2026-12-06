@@ -34,6 +34,16 @@ def parser() -> argparse.ArgumentParser:
     i = add("inspect", "compact project summary")
     i.add_argument("project")
     i.add_argument("--scene", help="one scene, e.g. S2")
+    bt = add("beats", "native-fps activity curve -> beats per scene (analysis/beats.md + filmstrips)")
+    bt.add_argument("project")
+    sh = add("sheet", "labelled filmstrip of exact frames in a range or beat -> analysis/sheets/range/<key>.jpg")
+    sh.add_argument("project")
+    sh.add_argument("--start", type=float, help="start, ms")
+    sh.add_argument("--end", type=float, help="end, ms")
+    sh.add_argument("--fps", type=float, help="every frame at this rate (default: --tiles evenly spaced frames)")
+    sh.add_argument("--crop", help="x,y,w,h in source pixels")
+    sh.add_argument("--tiles", type=int, default=12, help="max tiles, <= 12")
+    sh.add_argument("--beat", help="beat id from beats.md, e.g. S1.B2 (overrides --start/--end)")
     add("validate", "check motion-spec, brand.json and storyboard.json (schemas + semantics)").add_argument("project")
     b = sub.add_parser("brand", help="brand profile: init | validate")
     bsub = b.add_subparsers(dest="action", required=True, parser_class=_Parser)
@@ -115,6 +125,10 @@ def run(args) -> dict:
         return pl.analyze(args.video, args.project, args.force)
     if args.cmd == "status":
         return pl.status(args.project)
+    if args.cmd == "beats":
+        return pl.beats(args.project, args.force)
+    if args.cmd == "sheet":
+        return pl.sheet(args.project, args.start, args.end, args.fps, args.crop, args.tiles, args.beat, args.force)
     if args.cmd == "validate":
         from engine import validate
         return validate.run(args.project)

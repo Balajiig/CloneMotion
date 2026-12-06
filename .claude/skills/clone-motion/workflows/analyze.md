@@ -8,7 +8,7 @@ of its structure, without viewing frames in bulk.
    give the user the `fix` lines. (jsonschema / playwright / gsap are not needed for analysis.)
 2. Choose a project name (a-z 0-9 _ -). If the user gave none, the CLI derives one from the file name.
 3. `bin/clonemotion analyze <video> --project <name> --json`
-   - First run computes `metadata, frames, scenes, sheets, colors, motion, text, spec`; reruns report
+   - First run computes `metadata, frames, scenes, sheets, beats, colors, motion, text, spec`; reruns report
      unchanged stages under `cached`.
    - Use `--force` only if the user asks to recompute or outputs look corrupted.
 4. `bin/clonemotion inspect <name> --json` for the summary: video size/fps/duration, scenes
@@ -16,13 +16,19 @@ of its structure, without viewing frames in bulk.
    global palette, sheet paths. For timing, transitions and element entries read `analysis/scenes.md`.
 5. View contact sheets: at most 3 images in this step (`analysis/sheets/sheet-01.jpg` …). Each tile shows
    `mm:ss.mmm Sn`. Use them to describe layout, element types and motion direction.
-6. For one scene's detail: `inspect <name> --scene S2 --json` (transition, rest frame path, elements
+6. Beats (children of scenes, ±1 frame): read `analysis/beats.md` (id Sn.Bk, t0, t1, kind, peak, what changed;
+   measured), never beats.json. View `analysis/sheets/beats/<Sn.Bk>.jpg` in beat order, 3 per step; every beat
+   may be viewed. `bin/clonemotion beats <name> --json` reruns only this stage.
+7. Zoom into a moment: `bin/clonemotion sheet <name> --start MS --end MS [--fps 30] [--crop x,y,w,h] [--tiles ≤12]`
+   or `--beat S2.B3` -> one labelled filmstrip (`mm:ss.mmm fN`, ≤1600 px, cached) in `analysis/sheets/range/`.
+8. For one scene's detail: `inspect <name> --scene S2 --json` (transition, rest frame path, elements
    with entry/exit summaries). View its rest frame only if needed (1 image).
-7. To build or check the motion spec (roles, text, validation), continue with `reverse-engineer.md`.
+9. To build or check the motion spec (roles, text, validation), continue with `reverse-engineer.md`.
 
 ## Report to the user (≤15 lines)
 - Video: WxH, fps, duration, audio yes/no (measured).
 - Scenes: id, time range, transition in (type, duration, ease) (measured; cuts ±1 frame).
+- Beats: the beats.md table, trimmed to what matters (measured start = first changed frame; ease-in onsets late).
 - Palette: top 4-6 hex with share (measured); roles like "background" are inferred, say so.
 - Per scene, one line of motion grammar from scenes.md (entries with ease and conf).
 - Limitations (off-frame timings inferred, merged/missed elements).
@@ -46,5 +52,8 @@ of its structure, without viewing frames in bulk.
 | `analysis/scenes.md` | readable scene table |
 | `analysis/palette.json` | global palette (hex, share, Lab) + per-sample top-5 colours |
 | `analysis/sheets/sheet-NN.jpg` | ≤3 overview sheets, 12 tiles each, labelled with scene ids |
+| `analysis/beats.json` / `beats.md` | per-frame activity curve, beats per scene / readable beat table |
+| `analysis/sheets/beats/<Sn.Bk>.jpg` | one filmstrip per beat (≤12 exact frames, frame numbers burned in) |
+| `analysis/sheets/range/<key>.jpg` | filmstrips made by `sheet` |
 | `analysis/frames/Sn_<ms>ms.jpg` | one rest frame per scene (≤960 px) |
 | `cache/<vkey>/` | probe.json, samples npz (320 px) |

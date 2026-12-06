@@ -37,7 +37,7 @@
     "stages": {
       "type": "object",
       "propertyNames": {
-        "enum": ["metadata", "frames", "sheets", "scenes", "motion", "colors", "text", "spec", "brand", "storyboard", "animate", "voice", "render", "qa"]
+        "enum": ["metadata", "frames", "sheets", "scenes", "beats", "motion", "colors", "text", "spec", "brand", "storyboard", "animate", "voice", "render", "qa"]
       },
       "additionalProperties": {
         "type": "object",

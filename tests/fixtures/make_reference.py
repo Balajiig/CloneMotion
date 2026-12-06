@@ -9,7 +9,11 @@
 Each scene has a large static or fading title. Everything is computed from the tables below, so the truth
 file is exact. Output is deterministic: same code = byte-identical MP4 (single-threaded x264, bitexact).
 
-usage: make_reference.py [--out DIR] [--json] [--force]
+With --beats it writes beats.mp4 + beats.truth.json instead: 6 s, 640x360, ONE constant-background scene with
+6 known beats (a still opening, a slide-in, a fade-in, a 3-square stagger, a slide-in, and a one-frame state change
+while that slide is still moving). Truth = first changed frame of each beat (floor(t0 * fps / 1000) + 1).
+
+usage: make_reference.py [--out DIR] [--beats] [--json] [--force]
 Exit codes: 0 ok, 1 error, 2 usage, 3 missing dependency.
 """
 from __future__ import annotations
@@ -61,6 +65,43 @@ SCENES = [
                      "from": [0.15, 0.2], "to": [0.85, 0.8]}},
      ]},
 ]
+
+
+BEATS = {
+    "w": 640, "h": 360, "dur_ms": 6000, "font": (2.0, 5),
+    "scenes": [{"id": "S1", "t0_ms": 0, "t1_ms": 6000, "bg": "#1b263b", "in": "none", "elements": [
+        {"id": "bar", "kind": "rect", "size": [160, 50], "color": "#e0a458",
+         "motion": {"type": "move", "t0": 500, "dur": 600, "ease": "power2.out", "from": [-0.12, 0.3], "to": [0.3, 0.3]}},
+        {"id": "dot", "kind": "circle", "size": [80, 80], "color": "#f4f1de", "at": [0.75, 0.3],
+         "motion": {"type": "fade", "t0": 1500, "dur": 400, "ease": "linear", "from": 0.0, "to": 1.0}},
+        *[{"id": f"sq{k + 1}", "kind": "rect", "size": [50, 50], "color": "#81b29a",
+           "motion": {"type": "move", "t0": 2400 + 100 * k, "dur": 300, "ease": "power2.out",
+                      "from": [0.3 + 0.2 * k, 1.07], "to": [0.3 + 0.2 * k, 0.75]}} for k in range(3)],
+        {"id": "slab", "kind": "rect", "size": [160, 50], "color": "#3d5a80",
+         "motion": {"type": "move", "t0": 3500, "dur": 600, "ease": "power2.out", "from": [1.12, 0.55], "to": [0.75, 0.55]}},
+        {"id": "flash", "kind": "rect", "size": [140, 60], "color": "#e07a5f", "at": [0.2, 0.88],
+         "motion": {"type": "fade", "t0": 3850, "dur": 1, "ease": "linear", "from": 0.0, "to": 1.0}},
+    ]}],
+    # beat start events (ms): scene start, then each first motion of a beat (staggered squares are one beat)
+    "events": [["hold", 0], ["bar", 500], ["dot", 1500], ["stagger", 2400], ["slab", 3500], ["flash", 3850]],
+}
+
+
+def make_beats(cv2, np, out: Path) -> dict:
+    """Render the BEATS clip with this module's drawing code (globals swapped, then restored)."""
+    g = globals()
+    saved = {k: g[k] for k in ("W", "H", "DUR_MS", "N_FRAMES", "SCENES", "FADE", "FONT_SCALE", "FONT_THICK")}
+    try:
+        g.update(W=BEATS["w"], H=BEATS["h"], DUR_MS=BEATS["dur_ms"], N_FRAMES=FPS * BEATS["dur_ms"] // 1000,
+                 SCENES=BEATS["scenes"], FADE={"t_ms": -1, "t0_ms": -2, "t1_ms": -1},
+                 FONT_SCALE=BEATS["font"][0], FONT_THICK=BEATS["font"][1])
+        encode(cv2, np, out)
+        n = N_FRAMES
+    finally:
+        g.update(saved)
+    starts = [0 if t == 0 else math.floor(t * FPS / 1000) + 1 for _, t in BEATS["events"]]
+    return {"gen": GEN_VERSION, "w": BEATS["w"], "h": BEATS["h"], "fps": FPS, "frames": n, "scenes": 1,
+            "beats": [{"what": w, "t0_ms": t, "start_f": f} for (w, t), f in zip(BEATS["events"], starts)]}
 
 
 def ease(name: str, p: float) -> float:
@@ -225,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "out"), help="output directory")
     ap.add_argument("--json", action="store_true", help="machine summary on stdout")
     ap.add_argument("--force", action="store_true", help="regenerate even if cached")
+    ap.add_argument("--beats", action="store_true", help="write the one-scene beats clip (beats.mp4 + truth)")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -249,6 +291,16 @@ def main(argv: list[str] | None = None) -> int:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.beats:
+        video, truth_path = out / "beats.mp4", out / "beats.truth.json"
+        key = hashlib.sha1(json.dumps([GEN_VERSION, FPS, BEATS], sort_keys=True).encode()).hexdigest()
+        if not args.force and video.exists() and truth_path.exists():
+            t = json.loads(truth_path.read_text())
+            if t.get("key") == key and t.get("sha1") == sha1_file(video):
+                return done({"ok": True, "cached": True, "video": str(video), "truth": str(truth_path)}, 0)
+        t = make_beats(cv2, np, video)
+        truth_path.write_text(json.dumps({"key": key, "sha1": sha1_file(video), **t}, separators=(",", ":")))
+        return done({"ok": True, "cached": False, "video": str(video), "truth": str(truth_path)}, 0)
     video, truth_path = out / "reference.mp4", out / "reference.truth.json"
     key = params_key()
     if not args.force and video.exists() and truth_path.exists():

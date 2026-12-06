@@ -9,7 +9,7 @@ from conftest import ROOT
 
 cv2 = pytest.importorskip("cv2")
 CM = str(ROOT / "bin/clonemotion")
-STAGES = ["metadata", "frames", "scenes", "sheets", "colors", "motion", "text", "spec"]
+STAGES = ["metadata", "frames", "scenes", "sheets", "beats", "colors", "motion", "text", "spec"]
 
 
 def cm(env, *args):

@@ -331,10 +331,6 @@ Deviations / notes
 - examples/make_example.py reuses the fixture generator's drawing/encoder with its own scene table; the 87 KB clip is
   committed so the demo needs no generation step. The clean clone used CM_GSAP / CM_TSC (no network for `npm i`).
 
-## Next
-M7 candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic
-captions from voice timings, text-region aware layout transfer, and a faster encoder preset for previews.
-
 ## Phase 3 - Reference deep-dive (input/reference.mp4, project `reference`)
 Plan (no brand work yet):
 1. Use venv Python (`CM_PYTHON=venv/bin/python`, jsonschema already there); run `validate` on motion-spec.json.
@@ -359,3 +355,59 @@ Plan (no brand work yet):
 - Output: projects/reference-analysis/motion-analysis.md (+ evidence/, `analysis` symlink); projects/ is gitignored.
 - Tests: tests/test_beats.py (4) on the synthetic fixture: cuts f90/f270 and the 5750-6250 ms fade found. Suite:
   179 passed, 1 skipped (Kokoro) in 4 min 54 s with CM_PYTHON=<abs path>/venv/bin/python (a relative path breaks tests that chdir).
+
+## M7 - Beats and range filmstrips (reanimate method, part 1 of 3)
+
+Audit (gap list vs code, 2026-12-06): (a) true: analysis stops at scenes. (b) true: sheets are evenly spaced 8 fps
+samples, <= 36 tiles, no range/crop/fps. (c) mostly true: connected-component tracks; opacity is measured but only
+as a fade entry, no per-property rows, no stagger detection. (d) true: "slide" comes from flow/phase coherence, no
+blur/drift model. (e) mostly true: compare has per-scene ms deltas and per-beat ease grades, but no element/property
+rows, activity curve, diff sheets or fix loop. (f) true. Reanimate is present locally (~/.claude/skills/reanimate,
+MIT, (c) Niaz Morshed); read SKILL.md, references/{analysis,capture,verify}.md, scripts/{frames,sheet,compare}.ts.
+scripts/beats.py (commit 7d4686e, fast-forwarded from the local /home/sonic/CloneMotion clone) is folded in:
+its burst runs + exact-frame sheet move into engine; caption/audio/dx measurement stays there for M8.
+
+Plan
+1. engine/analyzer/beats.py: one native-fps decode at <= 320 px; activity curve = mean |frame - previous| (colour,
+   0-255) globally and per quadrant. Signal = max(global, quadrants); threshold = max(floor, median + k*MAD).
+   Scene frame ranges from scenes.json (a gradual transition is the first beat of the incoming scene). Inside a
+   scene: active runs merged over gaps <= 2 frames; a beat starts at the first changed frame of a run that follows
+   a quiet gap >= 4 frames, or at a single-frame spike (state change with no gap). Each beat: id Sn.Bk, f0/f1,
+   t0/t1, first/last changed frame (start = first/fps, dur = (last-first+1)/fps), peak, quadrants, end-vs-start
+   change -> kind (transition | cut | motion | hold) + "what changed"; src measured.
+2. Pipeline stage `beats` (upstream scenes; other keys unchanged) -> analysis/beats.json, beats.md, and one
+   filmstrip per beat in analysis/sheets/beats/ (<= 12 exact frames over the active span + 1 frame each side).
+   `clonemotion beats <p>` runs/reads that stage (cached) and prints the table.
+3. engine/analyzer/filmstrip.py: rows of exact source frames, optional crop (source px), mm:ss.mmm + frame number
+   burned in, <= 1600 px. `clonemotion sheet <p> --start --end [--fps] [--crop] [--tiles <= 12] [--beat Sn.Bk]`
+   -> analysis/sheets/range/<key>.jpg, cached by key. scripts/beats.py `sheet` uses it.
+4. CLAUDE.md rule 6, SKILL.md invariant 4 + cheat sheet, analyze/reverse-engineer workflows: one beat/range
+   filmstrip per image, <= 3 images per step, batches in beat order; never single frames in bulk.
+5. Fixture: make_reference.py `--beats` -> beats.mp4 + truth (one constant background, 5 known beats incl. a
+   stagger and a no-gap state change). Tests: boundaries +-1 frame, deterministic bytes, cache hit, sheet usage.
+6. docs/REUSE.md rows + header comments; run `beats` on the real reference (other clone's projects/, not committed).
+
+Result
+- Rule 6 change (CLAUDE.md, SKILL.md invariant 4): still <= 3 images per step, <= 1600 px, timestamps burned in,
+  never single frames in bulk; NEW: one beat or range filmstrip counts as one image, so every beat may be viewed,
+  in batches of 3, in beat order, one step per batch.
+- Detector as built (deviates from plan step 1): threshold from the quieter half of the frames (a motion-heavy
+  clip no longer hides slow fades); runs below e_min = max(4, 8*thr) energy are "minor changes", never beats
+  (compression/caption blips); a spike must reach e_min; a "surge" (>= 8 frames into a beat, >= 1.5x the prior
+  median, extra energy >= e_min and a windowed picture change >= 5) splits a long continuous run (dissolve inside
+  motion). Kind `change` = surge split. Every detector constant is in PARAMS["beats"] (cache key; guarded by a test).
+- Fixture beats clip (640x360, 6 s, one background, 6 beats incl. a stagger and a no-gap flash): all 6 recovered
+  exactly (f0/16/46/73/106/116). 12 s scene fixture: beats start on cuts f90/f270, S3 transition 170-175, title fade
+  at f280. Outputs byte-identical across --force; reruns are cache hits.
+- Real reference (other clone, 1080x1920, 57.1 s, not committed): 35 beats in 6 scenes, ~26 s first run; agrees
+  with hand checks (f245/246, f424, f703, f833, f946, f1209/1212) and finds the f193 dissolve at f197.
+- Known limits: ease-in onsets are reported at the first visible change (late by a few frames); caption swaps
+  co-occur with beats (separating them is M8); beats.json for a 57 s video is ~19 KB (read beats.md).
+- Repo was fast-forwarded to 7d4686e (Phase 3, from the second clone) before M7.
+
+Status: done.
+
+## Next
+M8: property rows, measured transitions, patterns, captions. M9: verify loop + fidelity levels.
+Earlier candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic
+captions from voice timings, text-region aware layout transfer, and a faster encoder preset for previews.

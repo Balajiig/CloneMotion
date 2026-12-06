@@ -45,4 +45,14 @@ Rule: inspect only local copies, never browse for them. Copy only MIT / Apache-2
 ## Copied files
 | File | From | Licence | Attribution |
 |---|---|---|---|
-| (none yet) | | | |
+| (none: no code copied) | | | |
+
+## M7 (beats + filmstrips): ideas ported from reanimate (MIT, (c) 2026 Niaz Morshed)
+No TypeScript copied; each idea was reimplemented in Python/OpenCV/NumPy. Borrowing files carry a header comment.
+| Idea | Reanimate source | CloneMotion file |
+|---|---|---|
+| Per-frame activity curve (mean abs inter-frame diff, native fps) and first/last changed frame as start/end | `scripts/compare.ts` (activity, motionWindow), `analysis.md` | `engine/analyzer/beats.py` |
+| Beats: read motion as timed sub-steps of a scene, one row each, measured vs inferred | `analysis.md` (spec rows, reading frames) | `engine/analyzer/beats.py` (beats.md) |
+| Range + crop filmstrips: exact frames, timestamps burned in, crop before reading | `scripts/frames.ts`, `scripts/sheet.ts`, `capture.md` | `engine/analyzer/filmstrip.py` |
+The local `scripts/beats.py` (commit 7d4686e) was folded in: its `sheet` now uses `engine/analyzer/filmstrip.py`
+and its run-merging uses `engine/analyzer/beats.runs`; caption onsets and element measures stay for M8.

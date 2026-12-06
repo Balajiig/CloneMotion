@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Sub-beat, transition and caption timing evidence for a reference video. Deterministic, no AI calls.
 
+M7 folded the general parts into the engine: beat segmentation is `clonemotion beats` (engine/analyzer/beats.py,
+which owns `runs`) and filmstrips are `clonemotion sheet` (engine/analyzer/filmstrip.py, used by `sheet` below).
+What stays here until M8 moves it into the analyzer: caption-band onsets, per-band shift and the audio envelope.
+
   beats.py measure <video> --out DIR [--band 0.74,0.81] [--json]
       Every frame (analysis res 270x480 gray): content-area and caption-band frame diffs, per-band horizontal
       shift (phase correlation), activity bursts with pre/post change magnitude, caption update events, and an
       audio RMS envelope + onset list. Writes DIR/measure.json (compact).
   beats.py sheet <video> --out DIR --name N --rows "label:f1,f2,..;label:.." [--crop x,y,w,h] [--tile-w 190]
-      Contact sheet of exact frame numbers (one row per label), crop in source pixels, mm:ss.mmm + frame number
-      burned into every tile, <=1600 px wide. --tile-w 0 keeps the crop at full resolution.
+      Contact sheet of exact frame numbers (one row per label) via engine/analyzer/filmstrip.py, crop in source
+      pixels, mm:ss.mmm + frame number burned into every tile, <=1600 px. --tile-w 0 decodes at full resolution.
 
 Frame n is shown at t = n * 1000 / fps ms (constant-fps source). Exit codes: 0 ok, 1 error, 2 usage, 3 missing dep.
 """
@@ -19,8 +23,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from engine.analyzer.beats import runs  # noqa: E402  (shared with `clonemotion beats`)
+
 AW, AH = 270, 480          # analysis resolution (1/4 of 1080x1920)
-MAX_W, PAD, LABEL_H = 1600, 6, 20
 
 
 def log(*a) -> None:
@@ -37,11 +43,6 @@ def deps():
     return cv2, np
 
 
-def fmt(ms: float) -> str:
-    ms = int(round(ms))
-    return f"{ms // 60000:02d}:{ms // 1000 % 60:02d}.{ms % 1000:03d}"
-
-
 def open_video(cv2, path: str):
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
@@ -49,19 +50,6 @@ def open_video(cv2, path: str):
         sys.exit(1)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     return cap, fps
-
-
-def runs(mask, gap: int) -> list[list[int]]:
-    """Index runs where mask is true, merging runs separated by <= gap false frames."""
-    out: list[list[int]] = []
-    for i, m in enumerate(mask):
-        if not m:
-            continue
-        if out and i - out[-1][1] <= gap + 1:
-            out[-1][1] = i
-        else:
-            out.append([i, i])
-    return out
 
 
 def audio_envelope(np, video: str) -> dict:
@@ -181,6 +169,8 @@ def measure(args) -> int:
 
 def sheet(args) -> int:
     cv2, np = deps()
+    from engine.analyzer import filmstrip
+    from engine.common import CliError
     rows = []
     for part in args.rows.split(";"):
         label, _, fs = part.partition(":")
@@ -190,43 +180,25 @@ def sheet(args) -> int:
         log("no frames given")
         return 2
     cap, fps = open_video(cv2, args.video)
-    got, i = {}, 0
-    while i <= want[-1]:
-        ok, f = cap.read()
-        if not ok:
-            break
-        if i in want:
-            got[i] = f
-        i += 1
+    meta = {"w": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), "h": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)), "fps": fps}
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     cap.release()
-    missing = [f for f in want if f not in got]
+    missing = [f for f in want if f >= n]
     if missing:
         log(f"frames past end of video: {missing}")
         return 1
-    h0, w0 = next(iter(got.values())).shape[:2]
-    x, y, w, h = (int(v) for v in args.crop.split(",")) if args.crop else (0, 0, w0, h0)
-    cols = max(len(fs) for _, fs in rows)
-    tw = args.tile_w or w
-    tw = min(tw, (MAX_W - (cols + 1) * PAD) // cols)
-    th = int(round(h * tw / w))
-    lab_w = 0
-    sw = cols * tw + (cols + 1) * PAD
-    sh = len(rows) * (th + 2 * LABEL_H + PAD) + PAD
-    img = np.full((sh, sw, 3), 24, np.uint8)
-    for r, (label, fs) in enumerate(rows):
-        ry = PAD + r * (th + 2 * LABEL_H + PAD)
-        cv2.putText(img, label, (PAD, ry + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (120, 220, 255), 1, cv2.LINE_AA)
-        for c, fno in enumerate(fs):
-            tx = PAD + lab_w + c * (tw + PAD)
-            crop = got[fno][y:y + h, x:x + w]
-            img[ry + LABEL_H:ry + LABEL_H + th, tx:tx + tw] = cv2.resize(crop, (tw, th), interpolation=cv2.INTER_AREA)
-            cv2.putText(img, f"{fmt(fno * 1000 / fps)} f{fno}", (tx + 2, ry + LABEL_H + th + 14),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA)
+    crop = tuple(int(v) for v in args.crop.split(",")) if args.crop else None
+    try:
+        got = filmstrip.frames(Path(args.video), want, meta, crop, width=args.tile_w or meta["w"])
+    except CliError as e:
+        log(e.msg)
+        return 1
+    img = filmstrip.render(rows, got, fps, f"{Path(args.video).name} {args.name}")
     od = Path(args.out)
     od.mkdir(parents=True, exist_ok=True)
-    p = od / f"{args.name}.jpg"
-    cv2.imwrite(str(p), img, [cv2.IMWRITE_JPEG_QUALITY, 88])
-    print(json.dumps({"ok": True, "cmd": "sheet", "out": str(p), "size": [sw, sh], "tiles": sum(len(f) for _, f in rows)}))
+    p = filmstrip.write(od / f"{args.name}.jpg", img)
+    print(json.dumps({"ok": True, "cmd": "sheet", "out": str(p), "size": [img.shape[1], img.shape[0]],
+                      "tiles": sum(len(f) for _, f in rows)}))
     return 0
 
 

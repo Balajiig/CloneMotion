@@ -117,6 +117,8 @@ bin/clonemotion compare reference                     # -> projects/reference/qa
 | `clonemotion init <name>` | create `projects/<name>/` with a manifest |
 | `clonemotion analyze <video> [--project N]` | full chain: scenes, transitions, elements, eases, text -> motion-spec.json + scenes.md (cached per stage) |
 | `clonemotion status <project>` | stage table: done / stale / missing |
+| `clonemotion beats <project>` | per-frame activity curve -> beats per scene (±1 frame): beats.md + one filmstrip per beat |
+| `clonemotion sheet <project> --start MS --end MS [--fps N] [--crop x,y,w,h] [--tiles ≤12] \| --beat Sn.Bk` | one labelled filmstrip of a range (timestamps + frame numbers, ≤1600 px, cached) |
 | `clonemotion inspect <project> [--scene S2]` | compact summary |
 | `clonemotion validate <project>` | motion-spec, brand.json, storyboard.json: schemas + semantic checks |
 | `clonemotion brand init <project> [--from DIR]` | write `brand/brand.json` (a template, or a copy of a profile + assets) |

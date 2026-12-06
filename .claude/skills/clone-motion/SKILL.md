@@ -12,8 +12,8 @@ cwd (installed via `npx skills add` / plugin) use `${CLONEMOTION_HOME:-$CLAUDE_P
 `clonemotion` is on PATH) with `CM_PROJECTS=$PWD/projects`; no checkout -> relay the README install steps.
 
 ## Capabilities (current)
-- Cached analysis: contact sheets, Lab palette, scene cuts (±1 frame) + transition types, element tracks with fitted
-  GSAP eases, text regions (no OCR) -> `motion-spec.json`.
+- Cached analysis: sheets, Lab palette, scene cuts (±1 frame) + types, beats per scene (±1 frame) + filmstrips, element
+  tracks with GSAP eases, text regions (no OCR) -> `motion-spec.json`.
 - Brand profile (contrast ≥ 4.5, font fallbacks). Storyboard draft: each reference scene -> one of 9 templates
   (kinetic-typography, logo-reveal, product-showcase, image-reveal, call-to-action, shape-animation,
   floating-elements, icon-animation, zoom-transition) with the reference's timing/eases and brand identity.
@@ -26,7 +26,7 @@ cwd (installed via `npx skills add` / plugin) use `${CLONEMOTION_HOME:-$CLAUDE_P
 ## Intent → workflow
 | User intent | Workflow |
 |---|---|
-| "analyse this video", contact sheets, palette | `workflows/analyze.md` |
+| "analyse this video", contact sheets, beats, filmstrip of a range, palette | `workflows/analyze.md` |
 | "reverse-engineer the timing/easing", "build the motion spec" | `workflows/reverse-engineer.md` |
 | "use our brand", logo/colours/fonts | `workflows/brand.md` |
 | "storyboard it", "map scenes to templates", "write the copy" | `workflows/storyboard.md` |
@@ -67,15 +67,16 @@ Report: output path, validate-video line, voice/retime summary, compare verdict,
 2. Originality: the reference gives only timing, structure, easing, layout ratios. Never copy its logos,
    text, artwork or exact composition. Brand assets come only from the brand profile.
 3. Determinism: rendering and analysis are scripts; same input = same output. No AI calls inside them.
-4. Token discipline: view contact sheets only (≤3 images per step, ≤1600 px, timestamps burned in).
-   Never view individual frames in bulk. Never Read a JSON file >20 KB; use `inspect --json`.
+4. Token discipline: view sheets/filmstrips only (≤3 images per step, ≤1600 px, timestamps burned in); every
+   beat filmstrip may be viewed in batches of 3, in beat order. Never single frames in bulk; never Read JSON >20 KB.
 5. Run `clonemotion doctor` first in a session; if a dependency is missing, relay its exact fix line.
 
 ## CLI cheat sheet
 ```bash
 bin/clonemotion doctor [--json]                       # deps; exit 3 = something required missing
 bin/clonemotion init <name> | status <p> | inspect <p> [--scene S2] | validate <p>
-bin/clonemotion analyze <video> [--project <name>]
+bin/clonemotion analyze <video> [--project <name>] | beats <p>     # beats.md + one filmstrip per beat
+bin/clonemotion sheet <p> --start MS --end MS [--fps N] [--crop x,y,w,h] [--tiles ≤12] | sheet <p> --beat Sn.Bk
 bin/clonemotion brand init <p> [--from DIR] | brand validate <p>
 bin/clonemotion storyboard <p> [--aspect 16:9|9:16|1:1] [--duration-ms N] [--force]
 bin/clonemotion voice <p> [--voice af_heart] [--script FILE]               # optional narration + alignment
@@ -96,9 +97,8 @@ Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer,
 `brand/brand.json` (from the user's material) and `storyboard/storyboard.json` (copy + tweaks on the draft).
 
 ## QA checklist (before reporting analysis results)
-- [ ] `status`: every stage `done`; scene boundaries plausible on the sheets (cuts between differing tiles).
-- [ ] `validate` passes; poor ease fits are reported as inferred, not as facts.
-- [ ] Palette top colours match what the sheets show; fades produce blended in-between colours (expected).
+- [ ] `status`: every stage `done`; scene + beat boundaries plausible on sheets/filmstrips (beats.md table).
+- [ ] `validate` passes; poor ease fits reported as inferred; palette matches the sheets (fades blend: expected).
 - [ ] Every claim labelled measured / inferred / assumed; ≤3 images viewed; timestamps from tile labels/`inspect`.
 - [ ] Storyboard: `validate` passes; copy is original (brand messaging only); measured beats kept.
 - [ ] Render: preview checked on one contact sheet before the final; `validate-video` ok; warnings reported.

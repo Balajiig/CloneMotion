@@ -18,18 +18,20 @@ from engine import project as proj
 from engine.common import (ANALYZER_VERSION, EXIT_MISSING_DEP, CliError, fmt_ms, log, read_json, sha1_str,
                            video_key, write_atomic, write_json)
 
-STAGES = ("metadata", "frames", "scenes", "sheets", "colors", "motion", "text", "spec")
+STAGES = ("metadata", "frames", "scenes", "sheets", "beats", "colors", "motion", "text", "spec")
 PARAMS = {
     "frames": {"rate_cap": 8, "cv_w": 320},
     "scenes": {"small_w": 160, "k_mad": 6.0, "floor": 0.05, "min_scene_ms": 400, "refine_ms": 500,
                "rep_w": 960, "jpeg_q": 88},
     "sheets": {"cols": 4, "rows": 3, "max_w": 1600, "max_sheets": 3, "jpeg_q": 85},
+    "beats": {"v": "1", "dec_w": 320, "thumb_w": 64, "floor": 0.25, "k": 3.0, "merge": 2, "quiet": 4,
+              "spike": [3.0, 2.0], "e_min": [4.0, 8.0], "state": [3, 5.0], "surge": [8, 1.5], "strip": [12, 360]},
     "colors": {"k": 5, "thumb_w": 64, "palette_k": 8, "merge_de": 12.0},
     "motion": {"w": 480, "fps": 12, "diff_thr": 40, "eps": 0.01, "settle": 0.006},
     "text": {"grad": "ellipse3", "close": 0.035, "min_density": 0.09},
     "spec": {"v": "motion-spec/1"},
 }
-UPSTREAM = {"frames": ["metadata"], "scenes": ["frames"], "sheets": ["scenes"], "colors": ["frames"],
+UPSTREAM = {"frames": ["metadata"], "scenes": ["frames"], "sheets": ["scenes"], "beats": ["scenes"], "colors": ["frames"],
             "motion": ["scenes"], "text": ["scenes"], "spec": ["scenes", "colors", "motion", "text"]}
 
 
@@ -168,6 +170,17 @@ class Run:
         return sheets.render(samples, picks, [sheets.label(t_ms[k], seg(t_ms[k])) for k in picks],
                              self.an / "sheets", ps["jpeg_q"])
 
+    def beats(self) -> list[Path]:
+        _cv()
+        from engine.analyzer import beats as bt
+        meta = self.j("analysis/meta.json")
+        log("[beats] native-fps activity curve + beat segmentation")
+        data = bt.detect(self.dest, meta, self.j("analysis/scenes.json")["scenes"])
+        outs = bt.write_outputs(self.an, data, self.pdir.name)
+        nb = sum(len(sc["beats"]) for sc in data["scenes"])
+        log(f"[beats] {nb} beats; filmstrips -> analysis/sheets/beats/")
+        return outs + bt.strips(self.dest, meta, data, self.an / "sheets" / "beats", self.pdir.name)
+
     def colors(self) -> list[Path]:
         from engine.analyzer import colors as col
         pc = PARAMS["colors"]
@@ -257,6 +270,94 @@ def analyze(video: str, name: str | None = None, force: bool = False) -> dict:
             "palette": [p["hex"] for p in pal["global"][:6]],
             "sheets": m["stages"]["sheets"]["outputs"], "spec": "analysis/motion-spec.json",
             "scenes_md": "analysis/scenes.md"}
+
+
+def _analysed(name: str) -> tuple[Path, dict, Run]:
+    pdir, m = proj.load(name)
+    inp = m.get("input")
+    if not inp or not (pdir / inp["file"]).exists():
+        raise CliError(f"{name} has no analysed input video", "not_found",
+                       fix=f"clonemotion analyze <video> --project {name}")
+    dest = pdir / inp["file"]
+    vkey = video_key(dest)
+    keys = stage_keys(vkey, pdir)
+    for up in ("metadata", "frames", "scenes"):
+        if not _fresh(m, pdir, up, keys[up]):
+            raise CliError(f"{name}: stage {up} is missing or stale", "stale",
+                           fix=f"clonemotion analyze {inp['file']} --project {name}  (from the project folder)")
+    return pdir, m, Run(pdir, dest, vkey, keys)
+
+
+def beats(name: str, force: bool = False) -> dict:
+    """Run (or reuse) the beats stage of an analysed project."""
+    pdir, m, run = _analysed(name)
+    key = run.keys["beats"]
+    cached = not force and _fresh(m, pdir, "beats", key)
+    if not cached:
+        outs = run.beats()
+        m["stages"]["beats"] = {"status": "done", "key": key, "outputs": [str(o.relative_to(pdir)) for o in outs]}
+        proj.save(pdir, m)
+    data = read_json(pdir / "analysis" / "beats.json")
+    rows = [[b["id"], b["t0_ms"], b["t1_ms"], b["kind"], b["what"]] for sc in data["scenes"] for b in sc["beats"]]
+    return {"ok": True, "cmd": "beats", "project": name, "cached": cached, "fps": data["fps"], "thr": data["thr"],
+            "scenes": len(data["scenes"]), "beats": rows, "md": "analysis/beats.md", "json": "analysis/beats.json",
+            "filmstrips": "analysis/sheets/beats/"}
+
+
+def sheet(name: str, start_ms: float | None, end_ms: float | None, fps: float | None = None, crop: str | None = None,
+          tiles: int = 12, beat: str | None = None, force: bool = False) -> dict:
+    """Labelled filmstrip of exact frames in a time range (or one beat), cached by key."""
+    from engine.analyzer import filmstrip as fs
+    from engine.common import EXIT_USAGE
+    if not 1 <= tiles <= fs.MAX_TILES:
+        raise CliError(f"--tiles must be 1-{fs.MAX_TILES}", "usage", EXIT_USAGE)
+    pdir, _, run = _analysed(name)
+    meta = read_json(pdir / "analysis" / "meta.json")
+    n, sfps = meta["frames"], meta["fps"]
+    if beat:
+        bp = pdir / "analysis" / "beats.json"
+        if not bp.exists():
+            raise CliError("no beats yet", "not_found", fix=f"clonemotion beats {name}")
+        b = next((b for sc in read_json(bp)["scenes"] for b in sc["beats"] if b["id"] == beat), None)
+        if b is None:
+            raise CliError(f"unknown beat {beat}", "not_found", fix=f"see {name}/analysis/beats.md for beat ids")
+        f0, f1 = (b["f0"], b["f1"]) if b["first"] is None else (max(b["first"] - 1, 0), min(b["last"] + 1, n - 1))
+    else:
+        if start_ms is None or end_ms is None or end_ms <= start_ms:
+            raise CliError("give --start MS and --end MS (end > start), or --beat Sn.Bk", "usage", EXIT_USAGE)
+        f0 = max(0, int(round(start_ms * sfps / 1000)))
+        f1 = min(n - 1, int(round(end_ms * sfps / 1000)))
+        if f0 >= n:
+            raise CliError(f"--start is past the end of the video ({fmt_ms(n * 1000 / sfps)})", "usage", EXIT_USAGE)
+    step = max(1, int(round(sfps / fps))) if fps else None
+    frames = fs.pick_range(f0, f1, tiles, step)
+    if len(frames) > tiles:
+        raise CliError(f"{len(frames)} frames at --fps {fps:g} > --tiles {tiles}: narrow the range or lower --fps",
+                       "usage", EXIT_USAGE)
+    box = None
+    if crop:
+        try:
+            box = tuple(int(v) for v in crop.split(","))
+            assert len(box) == 4 and box[2] > 0 and box[3] > 0
+        except (ValueError, AssertionError):
+            raise CliError("--crop must be x,y,w,h in source pixels", "usage", EXIT_USAGE) from None
+        x, y, w, h = box
+        if x < 0 or y < 0 or x + w > meta["w"] or y + h > meta["h"]:
+            raise CliError(f"--crop outside the {meta['w']}x{meta['h']} frame", "usage", EXIT_USAGE)
+    key = sha1_str("sheet", run.vkey, frames, box, fs.MAX_W, "1")[:12]
+    out = pdir / "analysis" / "sheets" / "range" / f"{key}.jpg"
+    cached = out.exists() and not force
+    if not cached:
+        _cv()
+        imgs = fs.frames(run.dest, frames, meta, box)
+        head = (f"{name} {beat + ' ' if beat else ''}{fmt_ms(frames[0] * 1000 / sfps)}-{fmt_ms(frames[-1] * 1000 / sfps)}"
+                f" f{frames[0]}-f{frames[-1]}" + (f" every {step} frame(s)" if step else f" {len(frames)} tiles")
+                + (f" crop {crop}" if crop else ""))
+        fs.write(out, fs.render([("", frames)], imgs, sfps, head))
+    import cv2
+    h, w = cv2.imread(str(out)).shape[:2]
+    return {"ok": True, "cmd": "sheet", "project": name, "out": str(out.relative_to(pdir)), "cached": cached,
+            "frames": frames, "size": [w, h], "crop": list(box) if box else None}
 
 
 def status(name: str) -> dict:
@@ -415,6 +516,15 @@ def human(summary: dict) -> str:
         if summary.get("video"):
             lines.append(f"  video {summary['video']['mp4']} ({summary['video']['duration_ms'] / 1000:.1f} s), gif {summary['video']['gif']}")
         return "\n".join(lines)
+    if c == "beats":
+        lines = [f"beats {summary['project']}: {len(summary['beats'])} beats in {summary['scenes']} scenes"
+                 f" ({'cached' if summary['cached'] else 'computed'}) -> {summary['md']}, {summary['filmstrips']}"]
+        lines += [f"  {i} {fmt_ms(a)}-{fmt_ms(b)} {k}: {w}" for i, a, b, k, w in summary["beats"]]
+        return "\n".join(lines)
+    if c == "sheet":
+        return (f"sheet {summary['project']}: {summary['out']} ({summary['size'][0]}x{summary['size'][1]}, "
+                f"{len(summary['frames'])} frames f{summary['frames'][0]}-f{summary['frames'][-1]}"
+                f"{', cached' if summary['cached'] else ''})")
     if c == "demo":
         return "\n".join([f"demo {summary['project']}: {summary['reference']} + {summary['brand']} -> {summary['preview']}"
                           f" in {summary['total_s']} s"] + [f"  {x['step']}: {x['s']} s" for x in summary["steps"]]
