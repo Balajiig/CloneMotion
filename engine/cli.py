@@ -1,4 +1,4 @@
-"""Python entrypoint: init, analyze, status, inspect, validate, brand init|validate, storyboard.
+"""Python entrypoint: init, analyze, status, inspect, validate, brand, storyboard, generate, render, validate-video.
 
 Contract: --json -> one compact JSON object on stdout, logs on stderr. Exit 0 ok, 1 error, 2 usage, 3 missing dep.
 """
@@ -46,6 +46,21 @@ def parser() -> argparse.ArgumentParser:
     s = add("storyboard", "draft storyboard from the motion spec + brand (storyboard/draft.json)")
     s.add_argument("project")
     s.add_argument("--aspect", default="16:9", help="16:9 | 9:16 | 1:1")
+    s.add_argument("--duration-ms", type=int, help="stretch/shrink scene holds to this total (beats keep their timing)")
+    g = add("generate", "storyboard -> scenes/<fmt>/<B>/{scene.json,index.html} (file:// pages)")
+    g.add_argument("project")
+    g.add_argument("--format", help="16x9 | 9x16 | 1x1 (default: storyboard aspect)")
+    r = add("render", "render clips (cached per scene) and concatenate -> render/<fmt>/<project>_<fmt>.mp4")
+    r.add_argument("project")
+    r.add_argument("--format", help="16x9 | 9x16 | 1x1 (default: storyboard aspect)")
+    r.add_argument("--preview", action="store_true", help="480p, 15 fps, JPEG frames")
+    r.add_argument("--scenes", help="only these clips, e.g. B1,B3 or S1,S3 (reference ids)")
+    v = add("validate-video", "ffprobe + black/frozen frame checks against the render targets")
+    v.add_argument("mp4")
+    for k in ("w", "h", "frames"):
+        v.add_argument(f"--{k}", type=int)
+    v.add_argument("--fps", type=float)
+    v.add_argument("--duration-ms", type=float)
     return ap
 
 
@@ -58,7 +73,19 @@ def run(args) -> dict:
         return brand.init(args.project, args.src, args.force) if args.action == "init" else brand.validate(args.project)
     if args.cmd == "storyboard":
         from engine import storyboard
-        return storyboard.run(args.project, args.aspect, args.force)
+        return storyboard.run(args.project, args.aspect, args.force, args.duration_ms)
+    if args.cmd == "generate":
+        from engine import compose
+        if args.format and args.format not in compose.FORMATS:
+            raise CliError(f"--format must be one of {', '.join(compose.FORMATS)}", "usage", EXIT_USAGE)
+        return compose.generate(args.project, args.format, args.force)
+    if args.cmd == "render":
+        from engine import render
+        return render.render(args.project, args.preview, args.format, args.scenes, args.force)
+    if args.cmd == "validate-video":
+        from engine import videocheck
+        return videocheck.check(args.mp4, {"w": args.w, "h": args.h, "fps": args.fps, "frames": args.frames,
+                                           "duration_ms": args.duration_ms})
     from engine.analyzer import pipeline as pl
     if args.cmd == "analyze":
         return pl.analyze(args.video, args.project, args.force)

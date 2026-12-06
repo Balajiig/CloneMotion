@@ -5,15 +5,35 @@
   "description": "storyboard scenes[].params, shared by every template. Times are scene-relative ms. Beats missing here fall back to the template.json defaults.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["colors", "fonts", "beats", "seed"],
+  "required": [
+    "colors",
+    "fonts",
+    "beats",
+    "seed"
+  ],
   "properties": {
     "colors": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bg", "text", "primary", "accent"],
+      "required": [
+        "bg",
+        "text",
+        "primary",
+        "accent"
+      ],
       "properties": {
-        "bg": { "$ref": "#/$defs/hex" }, "text": { "$ref": "#/$defs/hex" },
-        "primary": { "$ref": "#/$defs/hex" }, "accent": { "$ref": "#/$defs/hex" }
+        "bg": {
+          "$ref": "#/$defs/hex"
+        },
+        "text": {
+          "$ref": "#/$defs/hex"
+        },
+        "primary": {
+          "$ref": "#/$defs/hex"
+        },
+        "accent": {
+          "$ref": "#/$defs/hex"
+        }
       }
     },
     "fonts": {
@@ -21,7 +41,15 @@
       "additionalProperties": false,
       "description": "copy role -> brand font key",
       "properties": {
-        "headline": { "$ref": "#/$defs/fontKey" }, "body": { "$ref": "#/$defs/fontKey" }, "cta": { "$ref": "#/$defs/fontKey" }
+        "headline": {
+          "$ref": "#/$defs/fontKey"
+        },
+        "body": {
+          "$ref": "#/$defs/fontKey"
+        },
+        "cta": {
+          "$ref": "#/$defs/fontKey"
+        }
       }
     },
     "assets": {
@@ -29,54 +57,191 @@
       "additionalProperties": false,
       "description": "paths relative to the project's brand/ directory (never reference pixels)",
       "properties": {
-        "logo": { "$ref": "#/$defs/asset" }, "product": { "$ref": "#/$defs/asset" }, "image": { "$ref": "#/$defs/asset" }
+        "logo": {
+          "$ref": "#/$defs/asset"
+        },
+        "product": {
+          "$ref": "#/$defs/asset"
+        },
+        "image": {
+          "$ref": "#/$defs/asset"
+        }
       }
     },
     "layout": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "align": { "enum": ["left", "center", "right"] },
-        "y": { "type": "number", "minimum": 0.1, "maximum": 0.9, "description": "vertical centre of the main copy (fraction of height)" }
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.9,
+          "description": "vertical centre of the main copy (fraction of height)"
+        }
       }
     },
     "transition_in": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "dur_ms"],
+      "required": [
+        "type",
+        "dur_ms"
+      ],
       "properties": {
-        "type": { "enum": ["none", "cut", "fade", "dissolve", "wipe", "slide", "push", "zoom", "mask", "other"] },
-        "dur_ms": { "type": "integer", "minimum": 0, "maximum": 5000 },
-        "ease": { "$ref": "#/$defs/ease" },
-        "dir": { "$ref": "#/$defs/dir" }
+        "type": {
+          "enum": [
+            "none",
+            "cut",
+            "fade",
+            "dissolve",
+            "wipe",
+            "slide",
+            "push",
+            "zoom",
+            "mask",
+            "other"
+          ]
+        },
+        "dur_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "ease": {
+          "$ref": "#/$defs/ease"
+        },
+        "dir": {
+          "$ref": "#/$defs/dir"
+        }
       }
     },
-    "beats": { "type": "object", "additionalProperties": { "$ref": "#/$defs/beat" } },
-    "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+    "beats": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/beat"
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "ambient": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.1,
+      "description": "linear scale drift of the whole scene over its duration (keeps holds alive); 0 = none"
+    }
   },
   "$defs": {
-    "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
-    "fontKey": { "enum": ["heading", "body", "mono"] },
-    "asset": { "type": "string", "pattern": "^[^/\\\\.][^:]*\\.(svg|png|jpg|jpeg|webp)$" },
-    "ease": { "type": "string", "pattern": "^(none|linear|(power[0-4]|sine|expo|circ|back|elastic|bounce)\\.(in|out|inOut))$" },
-    "dir": { "enum": ["none", "left", "right", "up", "down", "in", "out"] },
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "fontKey": {
+      "enum": [
+        "heading",
+        "body",
+        "mono"
+      ]
+    },
+    "asset": {
+      "type": "string",
+      "pattern": "^[^/\\\\.][^:]*\\.(svg|png|jpg|jpeg|webp)$"
+    },
+    "ease": {
+      "type": "string",
+      "pattern": "^(none|linear|(power[0-4]|sine|expo|circ|back|elastic|bounce)\\.(in|out|inOut))$"
+    },
+    "dir": {
+      "enum": [
+        "none",
+        "left",
+        "right",
+        "up",
+        "down",
+        "in",
+        "out"
+      ]
+    },
     "beat": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "t_ms", "dur_ms", "ease"],
+      "required": [
+        "type",
+        "t_ms",
+        "dur_ms",
+        "ease"
+      ],
       "properties": {
-        "type": { "enum": ["none", "fade", "slide", "move", "scale", "pop", "wipe", "draw"] },
-        "t_ms": { "type": "integer", "minimum": 0, "maximum": 60000 },
-        "dur_ms": { "type": "integer", "minimum": 0, "maximum": 60000 },
-        "ease": { "$ref": "#/$defs/ease" },
-        "dir": { "$ref": "#/$defs/dir" },
-        "path": {
-          "type": "array", "minItems": 2, "maxItems": 2, "description": "start/end centre, normalised [x, y]",
-          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -0.5, "maximum": 1.5 } }
+        "type": {
+          "enum": [
+            "none",
+            "fade",
+            "slide",
+            "move",
+            "scale",
+            "pop",
+            "wipe",
+            "draw"
+          ]
         },
-        "ref": { "type": "string", "pattern": "^S[0-9]+\\.e[0-9]+$", "description": "reference element that supplied the timing" },
-        "src": { "enum": ["measured", "inferred", "assumed"] },
-        "conf": { "type": "number", "minimum": 0, "maximum": 1 }
+        "t_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        },
+        "dur_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        },
+        "ease": {
+          "$ref": "#/$defs/ease"
+        },
+        "dir": {
+          "$ref": "#/$defs/dir"
+        },
+        "path": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "start/end centre, normalised [x, y]",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": -0.5,
+              "maximum": 1.5
+            }
+          }
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^S[0-9]+\\.e[0-9]+$",
+          "description": "reference element that supplied the timing"
+        },
+        "src": {
+          "enum": [
+            "measured",
+            "inferred",
+            "assumed"
+          ]
+        },
+        "conf": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
       }
     }
   }

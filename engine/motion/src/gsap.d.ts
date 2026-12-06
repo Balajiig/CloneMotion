@@ -15,5 +15,6 @@ declare namespace gsap {
 declare const gsap: {
   timeline(vars?: gsap.Vars): gsap.core.Timeline;
   set(targets: gsap.Targets, vars: gsap.Vars): void;
+  config(vars: gsap.Vars): void;
   version: string;
 };

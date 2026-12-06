@@ -19,7 +19,10 @@ Load **one** workflow file at a time from `workflows/` when its intent is active
   mapped to one of 5 templates (kinetic-typography, logo-reveal, product-showcase, image-reveal, call-to-action)
   with the reference's durations, eases, directions and brand colours/fonts/assets. Claude writes the copy.
 - Templates are deterministic GSAP scenes (`window.__cm.seek`) for 16:9 / 9:16 / 1:1.
-- Not yet: animate (compose), render to MP4, voice, QA compare. Say so plainly; do not improvise them by hand.
+- Generate self-contained file:// scene pages; render clips in Chromium (cached per scene, partial re-render),
+  transitions in-page or via ffmpeg xfade, concat to H.264 MP4 (preview 480p/15 fps, final native/30 fps);
+  `validate-video` (ffprobe targets, black/frozen frames).
+- Not yet: voice/narration, QA compare against the reference. Say so plainly; do not improvise them.
 
 ## Intent → workflow
 | User intent | Workflow | Status |
@@ -28,8 +31,10 @@ Load **one** workflow file at a time from `workflows/` when its intent is active
 | "reverse-engineer the timing/easing", "build the motion spec", "what eases does it use" | `workflows/reverse-engineer.md` | available |
 | "use our brand", "here is our logo/colours/fonts", brand setup | `workflows/brand.md` | available |
 | "storyboard it", "map scenes to templates", "write the copy" | `workflows/storyboard.md` | available |
-| "clone this motion style", "generate a branded video from this" | `analyze.md` → `reverse-engineer.md` → `brand.md` → `storyboard.md`, then stop and report (no MP4 yet) | partial |
-| animate, voice, render, qa-compare, troubleshoot | (later milestones) | not built |
+| "build the scenes", "generate the pages" | `workflows/animate.md` | available |
+| "render it", "make the MP4", "preview", "export 9:16" | `workflows/render.md` | available |
+| "clone this motion style", "generate a branded video from this" | `analyze.md` → `reverse-engineer.md` → `brand.md` → `storyboard.md` → `animate.md` → `render.md` | available (silent) |
+| voice, qa-compare, troubleshoot | (later milestones) | not built |
 
 ## Invariants (never break)
 1. Evidence vs inference: every spec value carries `src` = measured | inferred | assumed and `conf` 0-1.
@@ -51,7 +56,10 @@ bin/clonemotion inspect <project> [--scene S2] [--json]
 bin/clonemotion validate <project> [--json]           # spec + brand + storyboard; exit 1 invalid, 3 no jsonschema
 bin/clonemotion brand init <project> [--from DIR]     # brand/brand.json (template or copy + assets)
 bin/clonemotion brand validate <project> [--json]     # assets, contrast >= 4.5, font fallbacks
-bin/clonemotion storyboard <project> [--aspect 16:9|9:16|1:1] [--force] [--json]   # draft.json/.md
+bin/clonemotion storyboard <project> [--aspect 16:9|9:16|1:1] [--duration-ms N] [--force] [--json]
+bin/clonemotion generate <project> [--format 16x9|9x16|1x1] [--json]        # scenes/<fmt>/<B>/index.html
+bin/clonemotion render <project> [--preview] [--format F] [--scenes B1,B3] [--force] [--json]
+bin/clonemotion validate-video <mp4> [--json]         # exit 1 on codec/size/fps/frames/duration/black/stuck
 ```
 All commands: `--json` → one compact JSON object on stdout, logs on stderr; idempotent; `--force` recomputes.
 Exit codes: 0 ok · 1 error (e.g. file not found, unreadable video) · 2 usage · 3 missing dependency.
@@ -71,6 +79,7 @@ Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer,
 - [ ] Every claim in the report is labelled measured / inferred / assumed.
 - [ ] Viewed ≤3 images; quoted timestamps from tile labels or `inspect`, not guessed.
 - [ ] Storyboard: `validate` passes; copy is original (brand messaging only); measured beats kept.
+- [ ] Render: preview checked on one contact sheet before the final; `validate-video` ok; warnings reported.
 
 ## Error recovery
 | Symptom | Cause | Action |
@@ -85,3 +94,5 @@ Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer,
 | `annotation for unknown element` | stale ids after re-analysis | re-read ids via `inspect --scene` |
 | exit 1, `bad_brand` on storyboard | brand.json errors | `brand validate`, fix per `workflows/brand.md` |
 | doctor: `motion build (dist/)` missing | TS not compiled | relay `npm i && npm run build:motion` |
+| exit 1 `render_failed` | a scene page errored | open `scenes/<fmt>/<B>/index.html`, read `__cm.error` |
+| validate-video errors | bad frames/timing | see table in `workflows/render.md` |

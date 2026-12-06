@@ -17,6 +17,7 @@ export interface Params {
   transition_in?: { type: string; dur_ms: number; ease?: string; dir?: Dir };
   beats: Record<string, BeatParams>;
   seed: number;
+  ambient?: number;
 }
 
 /** The scene config every template receives: {id, duration_ms, params}. */

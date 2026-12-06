@@ -7,7 +7,8 @@ identity and original copy.
 Needs: `analysis/motion-spec.json` (analyze + reverse-engineer) and a brand that passes `brand validate`.
 
 ## Steps
-1. `bin/clonemotion storyboard <p> [--aspect 16:9|9:16|1:1] --json` writes:
+1. `bin/clonemotion storyboard <p> [--aspect 16:9|9:16|1:1] [--duration-ms N] --json` writes (`--duration-ms`
+   stretches scene holds to a target total; beats keep the reference timing):
    - `storyboard/draft.json`: deterministic, rewritten on every run
    - `storyboard/draft.md`: table to read; `mapping.json`: colour map and template reasons
    - `storyboard/storyboard.json`: copied from the draft only if absent. It is yours to edit, and reruns keep it
@@ -24,11 +25,13 @@ Needs: `analysis/motion-spec.json` (analyze + reverse-engineer) and a brand that
      hook -> proof -> benefit -> CTA. Respect slot limits in `templates/<t>/template.json` (`copy.*.max`).
    - Never reuse reference text, even partially (validate rejects exact matches; you avoid near ones).
    - Optional `narration.text` per scene (voice milestone). Keep it ≤ ~2.5 words per second of duration_ms.
-4. Optional per-scene tweaks in `params`: `layout.align|y`, colours (brand colours only, text/bg ≥ 4.5),
+4. Optional per-scene tweaks in `params`: `layout.align|y`, `ambient` (0-0.1 scene drift, 0 = strict hold),
+   `transition_in` (fade/wipe/slide/push/zoom/mask in-page; dissolve via ffmpeg), colours (brand only, text/bg ≥ 4.5),
    `assets` (paths under brand/), `seed` (changes seeded detail such as word tilt, never layout).
 5. `bin/clonemotion validate <p> --json`. It checks spec + brand + storyboard: schema, template and slot names,
    copy length, required assets, beat inside the scene, brand-only colours, contrast, reference-text reuse.
 6. Report: the scene table (B id, ref, template, duration, copy) and anything still assumed.
+7. Next: `workflows/animate.md` (generate) and then `workflows/render.md`.
 
 ## Templates (templates/<id>/)
 | id | copy slots | assets | beats |

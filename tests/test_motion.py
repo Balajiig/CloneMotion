@@ -47,7 +47,8 @@ def browser():
         pytest.skip(reason)
     sync_api = pytest.importorskip("playwright.sync_api")
     with sync_api.sync_playwright() as p:
-        b = p.chromium.launch()
+        from engine.render import launch
+        b = launch(p)
         yield b
         b.close()
 

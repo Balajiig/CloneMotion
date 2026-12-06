@@ -14,6 +14,7 @@ from engine import project as proj
 from engine.common import ROOT, CliError, fmt_ms, read_json, sha1_str, write_atomic, write_json
 
 STORYBOARD_VERSION = "1"
+AMBIENT = 0.03          # default scene drift; holds stay alive (set 0 in storyboard.json for none)
 ASPECTS = ("16:9", "9:16", "1:1")
 TEMPLATES = ROOT / "templates"
 EASE_RE = re.compile(r"^(none|linear|(power[0-4]|sine|expo|circ|back|elastic|bounce)\.(in|out|inOut))$")
@@ -190,7 +191,7 @@ def draft(name: str, spec: dict, brand: dict, aspect: str) -> tuple[dict, dict]:
             trans["dir"] = ti["dir"]["v"]
         params = {"colors": {k: col[k] for k in ("bg", "text", "primary", "accent")}, "fonts": fonts, "assets": assets,
                   "transition_in": trans, "beats": beats(meta, sc, dur),
-                  "seed": int(sha1_str(name, f"B{i + 1}")[:8], 16) & 0x7FFFFFFF}
+                  "seed": int(sha1_str(name, f"B{i + 1}")[:8], 16) & 0x7FFFFFFF, "ambient": AMBIENT}
         if te:
             bb = te["bbox_norm"]["v"]
             params["layout"] = {"align": te["text"]["align"]["v"] if te["text"]["align"]["v"] in ("left", "center", "right")
@@ -222,7 +223,30 @@ def draft_md(sb: dict, mapping: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def run(name: str, aspect: str = "16:9", force: bool = False) -> dict:
+def retime(sb: dict, target_ms: int, fps: int = 30) -> dict:
+    """Scale scene holds so the composed video (sum of scenes minus transition overlaps) lasts target_ms.
+    Beats keep their reference timing (clamped inside shorter scenes)."""
+    from engine.compose import IN_PAGE, XFADE, frames, plan
+    overlap = plan(sb, fps)
+    over_f = sum(c["overlap_f"] for c in overlap["clips"])
+    durs = [frames(s["duration_ms"], fps) for s in sb["scenes"]]
+    want = frames(target_ms, fps) + over_f
+    if want < 7 * len(durs):
+        raise CliError(f"--duration-ms {target_ms} too short for {len(durs)} scenes", "usage", 2)
+    new = [max(7, int(round(d * want / sum(durs)))) for d in durs]
+    new[-1] += want - sum(new)
+    for s, f in zip(sb["scenes"], new):
+        s["duration_ms"] = int(round(f * 1000 / fps))
+        for b in s["params"]["beats"].values():
+            b["t_ms"] = min(b["t_ms"], s["duration_ms"] - 1)
+            b["dur_ms"] = min(b["dur_ms"], s["duration_ms"] - b["t_ms"])
+        tr = s["params"].get("transition_in")
+        if tr and tr["type"] in IN_PAGE | set(XFADE):
+            tr["dur_ms"] = min(tr["dur_ms"], s["duration_ms"] - 50)
+    return sb
+
+
+def run(name: str, aspect: str = "16:9", force: bool = False, duration_ms: int | None = None) -> dict:
     if aspect not in ASPECTS:
         raise CliError(f"aspect must be one of {', '.join(ASPECTS)}", "usage", 2)
     pdir, _ = proj.load(name)
@@ -235,6 +259,8 @@ def run(name: str, aspect: str = "16:9", force: bool = False) -> dict:
         raise CliError(f"brand profile has {len(errs)} error(s): {errs[0]['path']} {errs[0]['msg']}", "bad_brand",
                        fix=f"clonemotion brand validate {name}")
     sb, mapping = draft(name, read_json(spath), brand, aspect)
+    if duration_ms:
+        sb = retime(sb, duration_ms)
     sdir = pdir / "storyboard"
     text = json.dumps(sb, indent=1, ensure_ascii=False) + "\n"
     old = (sdir / "draft.json").read_text() if (sdir / "draft.json").exists() else None

@@ -382,4 +382,23 @@ def human(summary: dict) -> str:
         if not summary["schema_checked"]:
             lines.append("  schema not checked: python3 -m pip install jsonschema")
         return "\n".join(lines)
+    if c == "generate":
+        lines = [f"generated {summary['dir']}: {len(summary['scenes'])} scene page(s), {len(summary['written'])} file(s) written"
+                 + (", runtime recompiled" if summary["compiled"] else "") + f", total {fmt_ms(summary['duration_ms'])}"]
+        lines += [f"  {s['id']} {s['template']} in: {m} ({t})" for s, (_, m, t) in zip(summary["scenes"], summary["transitions"])]
+        return "\n".join(lines)
+    if c == "render":
+        head = (f"render {summary['project']} {summary['format']}{' preview' if summary['preview'] else ''} "
+                f"{summary['size'][0]}x{summary['size'][1]}@{summary['fps']}: rendered {summary['rendered'] or 'none'}, "
+                f"cached {summary['cached'] or 'none'}")
+        if summary.get("out") is None:
+            return head + "\n  " + summary["note"]
+        return head + f"\n  out {summary['out']} ({summary['frames']} frames, {fmt_ms(summary['duration_ms'])}, concat {summary['concat']})"
+    if c == "validate-video":
+        g = summary["got"]
+        lines = [f"{summary['file']}: " + ("valid" if summary["ok"] else "INVALID")
+                 + f"  {g['codec']} {g['pix_fmt']} {g['w']}x{g['h']} @{g['fps']} fps, {g['frames']} frames, "
+                 f"{g['duration_ms']} ms, audio={g['audio']}, faststart={g['faststart']}"]
+        lines += [f"  error: {e}" for e in summary["errors"]] + [f"  warning: {w}" for w in summary["warnings"]]
+        return "\n".join(lines)
     return str(summary)

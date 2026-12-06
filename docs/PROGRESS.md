@@ -165,6 +165,65 @@ Status: done.
   their hold). kinetic-typography has no bounded copy box, so very long headlines in 9:16 rely on wrapping.
   docs/ARCHITECTURE.md was not updated (outside this milestone's read list).
 
+## M4 - Generate, render, concat, validate-video
+
+Plan
+1. Runtime: one page can hold the scene plus an "under" layer (the previous scene, seeked to its tail) and a
+   transition timeline (fade, wipe, slide, push, zoom, mask) = the transition is rendered as an overlapped
+   timeline inside the incoming scene. `dissolve` / `other` (no deterministic CSS equivalent) fall back to
+   ffmpeg xfade at concat. Optional stage scale for previews (layout stays native, pixels scale).
+2. `generate <project> [--format]`: storyboard (validated) -> scenes/<fmt>/<B>/scene.json + index.html. The page
+   is self-contained for file:// (no server, no fetch, no ES modules): inline CSS, inline GSAP, one classic
+   script bundled from the compiled TS (core + the templates it uses), brand assets by relative URL, font
+   files as data URLs. dist/ is rebuilt automatically when stale and tsc exists.
+3. Timeline plan in frames: start_k = start_k-1 + dur_k-1 - overlap_k. Clip k = its frames until the next
+   in-page transition starts. Render key per clip = sha1(scene + under scene/offset + transition + template
+   files + runtime bundle + GSAP + brand.json + referenced asset bytes + format/fps/preview + version).
+4. `render <project> [--preview] [--format 16x9|9x16|1x1] [--scenes B1,B3|S1,S3] [--force]`: Python Playwright
+   Chromium (Node playwright is not installed), one page per clip, viewport = output size, seek(t) ->
+   screenshot (PNG final / JPEG q90 preview) -> ffmpeg image2pipe. Process pool of 2-4 workers (CPU count).
+   Final 30 fps native libx264 yuv420p crf 18; preview 480p 15 fps. Clips cached by key under
+   render/<fmt>[-preview]/clips/. Concat: demuxer copy (cuts/in-page) or filter graph when xfade is needed;
+   +faststart; no audio stream. Sidecar <out>.json with the targets.
+5. `validate-video <mp4>`: ffprobe codec/pix_fmt/size/fps/duration (+-1 frame)/frame count (from the
+   sidecar or flags), faststart, audio presence, blackdetect + freezedetect (freeze = warning for holds, error
+   when the whole video is stuck).
+6. `storyboard --duration-ms N`: stretch scene holds to a target total (beats keep their reference timing).
+7. Tests: frame N hashed twice (fresh pages) identical, cache skip, partial re-render touches only the edited
+   scene, xfade path frame count, 16x9/9x16/1x1 previews valid, validate-video negatives (black, frozen,
+   wrong duration).
+8. Deliver: fixture reference + sample brand -> 20 s 9:16 final MP4, validate-video report.
+
+Status: done.
+
+### M4 result
+- Deliverable: projects/fixture-demo/render/9x16/fixture-demo_9x16.mp4 (gitignored). Storyboard: draft --aspect
+  9:16 --duration-ms 20000, copy written by Claude from the brand messaging. Scenes: B1 kinetic, B2 product, B3
+  image-reveal (500 ms linear fade in-page over B2), B4 CTA. validate-video: valid, h264 yuv420p 1080x1920,
+  600 frames, 20003 ms (target 20000, within 1 frame), audio none, faststart, no black frames, no freezes.
+- Timing: final render 79-95 s (2 workers on 4 CPUs, ~0.25 s per 1080x1920 frame per worker); preview 14 s;
+  unchanged rerun 0.3 s (all clips cached, no concat).
+- Determinism: 200 sampled 1080x1920 frames hash identically across 3 concurrent runs. This needed 2D-only
+  transforms (gsap force3D off), no will-change, and deterministic Chromium flags (no GPU, no checker imaging, no
+  partial raster, all compositor stages before draw). Before that, one frame differed under load.
+- Tests: 125 pass with jsonschema + GSAP + tsc. Without them: 79 pass, 39 skip with install hints.
+- Fixes found while building: an async function returning a GSAP timeline hangs (timelines are thenables), so
+  return {tl}. ffmpeg `fps=` in the xfade graph padded one frame, so it was removed.
+- Deviations / notes:
+  - The renderer is Python (engine/render.py, Python Playwright), not TS: Node playwright is still not installed.
+    The capture loop is the same: seek -> screenshot -> image2pipe.
+  - Pages use file:// with no ES modules or fetch: the compiled TS is concatenated into one classic script
+    (imports/exports stripped, one closure per template). The test host (tests/motion_host.py) still uses modules.
+  - In-page transitions mount the previous scene as an under layer, so editing scene N re-renders N+1 when N+1
+    fades in over N (correct by render key, documented in workflows/render.md).
+  - New `params.ambient` (drafts write 0.03): slow scene drift so stretched holds do not freeze. Without it the
+    20 s cut had 2.3-3.5 s frozen holds (warnings).
+  - Preview scales the stage (layout stays native) to 854x480 / 480x854 / 480x480.
+  - CM_GSAP / CM_TSC point at local copies outside the repo for this session; `npm i && npm run vendor:gsap &&
+    npm run build:motion` is still required on a fresh checkout.
+- Known limits: the per-frame screenshot cost dominates (a CDP screencast or beginFrame capture would be faster).
+  xfade re-encodes the whole video once. Exits are still not animated. No audio yet.
+
 ## Next
-M4 - Animate + preview: compose storyboard scenes on one timeline with transitions (templates/transitions),
-per-scene render key, Node Playwright frame capture -> 480p/15 fps preview MP4 + preview contact sheet.
+M5 - Voice (optional Kokoro narration from storyboard narration, timing to scenes, mix) + QA compare
+(reference vs output timing/structure report, side-by-side contact sheet).

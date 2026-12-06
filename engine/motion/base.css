@@ -1,8 +1,10 @@
-/* Shared stage. The stage is a size container, so templates lay out in cqw / cqh / cqmin and the same CSS
+/* Shared stage. The stage (and each layer) is a size container, so templates lay out in cqw / cqh / cqmin and the same CSS
    serves 1920x1080, 1080x1920 and 1080x1080. Per-aspect tweaks use .cm-stage[data-aspect="9:16"] etc. */
 html, body { margin: 0; padding: 0; background: #000; }
-.cm-stage {
-  position: relative; overflow: hidden; container-type: size;
+.cm-stage { position: relative; overflow: hidden; container-type: size; background: #000; }
+/* one layer per mounted scene (the previous scene sits underneath during an in-page transition) */
+.cm-layer {
+  position: absolute; inset: 0; overflow: hidden; container-type: size;
   background: var(--cm-bg); color: var(--cm-text);
   font-family: var(--cm-font-body); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision;
 }
@@ -10,5 +12,5 @@ html, body { margin: 0; padding: 0; background: #000; }
 .cm-scene [data-empty] { display: none !important; }
 .cm-scene h1, .cm-scene h2, .cm-scene p { margin: 0; }
 .cm-scene img { display: block; }
-.cm-word { display: inline-block; will-change: transform; }
+.cm-word { display: inline-block; }   /* no will-change: layer promotion makes raster history-dependent */
 .cm-headline { font-family: var(--cm-font-headline); font-weight: 700; line-height: 1.04; letter-spacing: -0.01em; }

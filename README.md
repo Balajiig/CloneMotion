@@ -25,6 +25,9 @@ bin/clonemotion doctor              # prints the exact fix for anything missing
 | `clonemotion brand init <project> [--from DIR]` | write `brand/brand.json` (template, or copy a profile + assets) |
 | `clonemotion brand validate <project>` | assets exist, text/bg contrast >= 4.5, font fallbacks |
 | `clonemotion storyboard <project> [--aspect 16:9\|9:16\|1:1]` | draft: reference scene -> template, timing/eases/directions, brand colours/fonts/assets/copy |
+| `clonemotion generate <project> [--format 16x9\|9x16\|1x1]` | self-contained file:// scene pages under `scenes/<fmt>/` |
+| `clonemotion render <project> [--preview] [--format F] [--scenes B1,B3]` | Chromium frame capture -> cached clips -> H.264 MP4 (+faststart, silent) |
+| `clonemotion validate-video <mp4>` | ffprobe targets (size, fps, frames, duration), black / frozen frames |
 | `clonemotion fixture [--out DIR] [--json] [--force]` | synthetic 12 s reference + ground truth (tests) |
 
 Every command takes `--json` (summary on stdout, logs on stderr) and `--force`, and is idempotent.

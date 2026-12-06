@@ -99,3 +99,36 @@ export function pulse(tl: Tl, el: El, t: number, end: number, period = 0.9, scal
     tl.fromTo(el, { scale }, { scale: 1, duration: half, ease: 'sine.inOut', immediateRender: false }, s + half);
   }
 }
+
+/** Incoming-scene transition over the previous scene's layer (rendered inside the incoming scene's clip).
+ *  `dir` is the motion direction of the incoming content (none -> left). The under layer hides at the end. */
+export function transitionIn(tl: Tl, main: HTMLElement, under: HTMLElement,
+                             tr: { type: string; dur_ms: number; ease: string; dir?: Dir }, w: number, h: number): void {
+  const d = Math.max(tr.dur_ms, 1) / 1000;
+  const dir: Dir = !tr.dir || tr.dir === 'none' ? 'left' : tr.dir;
+  const [vx, vy] = dirVec(dir === 'in' || dir === 'out' ? 'left' : dir);
+  const to = { duration: d, ease: tr.ease };
+  switch (tr.type) {
+    case 'fade':
+      tl.fromTo(main, { opacity: 0 }, { opacity: 1, ...to }, 0);
+      break;
+    case 'wipe':
+      tl.fromTo(main, { clipPath: WIPE_FROM[dir] ?? WIPE_FROM.left }, { clipPath: 'inset(0% 0% 0% 0%)', ...to }, 0);
+      break;
+    case 'slide':
+      tl.fromTo(main, { x: -vx * w, y: -vy * h }, { x: 0, y: 0, ...to }, 0);
+      break;
+    case 'push':
+      tl.fromTo(main, { x: -vx * w, y: -vy * h }, { x: 0, y: 0, ...to }, 0);
+      tl.fromTo(under, { x: 0, y: 0 }, { x: vx * w, y: vy * h, ...to }, 0);
+      break;
+    case 'zoom':
+      tl.fromTo(main, { scale: tr.dir === 'out' ? 0.85 : 1.2, opacity: 0 }, { scale: 1, opacity: 1, ...to }, 0);
+      break;
+    case 'mask':
+      tl.fromTo(main, { clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)', ...to }, 0);
+      tl.set(main, { clipPath: 'none' }, d);
+      break;
+  }
+  tl.fromTo(under, { visibility: 'visible' }, { visibility: 'hidden', duration: 0, immediateRender: false }, d);
+}

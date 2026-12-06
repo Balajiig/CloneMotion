@@ -4,10 +4,11 @@ analysis/, cache/ ...) gets a 404, so a scene can never load reference pixels.
 """
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess
 from pathlib import Path
+
+from engine.common import CliError
+from engine.motion_build import build as _build
+from engine.motion_build import gsap_path, stale, tsc_cmd  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
 ORIGIN = "http://cm.local"
@@ -17,32 +18,14 @@ TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".j
 ALLOWED_TEMPLATE_FILES = {"template.html", "template.css", "template.json"}
 
 
-def gsap_path() -> Path | None:
-    vend = ROOT / "engine" / "vendor" / "gsap.min.js"
-    if vend.is_file():
-        return vend
-    env = os.environ.get("CM_GSAP")
-    return Path(env) if env and Path(env).is_file() else None
-
-
-def tsc_cmd() -> list[str] | None:
-    local = ROOT / "node_modules" / ".bin" / "tsc"
-    if local.exists():
-        return [str(local)]
-    env = os.environ.get("CM_TSC")
-    if env and Path(env).exists():
-        return ["node", env] if env.endswith(".js") or "/bin/tsc" in env else [env]
-    return [shutil.which("tsc")] if shutil.which("tsc") else None
-
-
 def build() -> str | None:
-    """Compile engine/motion + templates into dist/. Returns an error string (skip reason) or None."""
-    cmd = tsc_cmd()
-    if cmd is None:
+    """Compile engine/motion + templates into dist/. Returns a skip reason or None."""
+    if tsc_cmd() is None and stale():
         return "TypeScript compiler not found: npm i && npm run build:motion"
-    p = subprocess.run([*cmd, "-p", str(ROOT / "tsconfig.json")], capture_output=True, text=True, timeout=180)
-    if p.returncode != 0:
-        raise AssertionError("tsc failed:\n" + (p.stdout + p.stderr)[-2000:])
+    try:
+        _build()
+    except CliError as e:
+        raise AssertionError(e.msg) from e
     return None
 
 
