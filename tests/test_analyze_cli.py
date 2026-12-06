@@ -9,6 +9,7 @@ from conftest import ROOT
 
 cv2 = pytest.importorskip("cv2")
 CM = str(ROOT / "bin/clonemotion")
+STAGES = ["metadata", "frames", "scenes", "sheets", "colors", "motion", "text", "spec"]
 
 
 def cm(env, *args):
@@ -39,9 +40,11 @@ def mtimes(env):
 
 
 def test_first_run_computes_everything(first, env):
-    assert first["computed"] == ["metadata", "frames", "sheets", "colors"] and first["cached"] == []
-    assert first["segments"] == 4 and len(first["sheets"]) == 3
-    for f in ("analysis/meta.json", "analysis/palette.json", "input/reference.mp4", "manifest.json"):
+    assert first["computed"] == STAGES and first["cached"] == []
+    assert len(first["scenes"]) == 4 and len(first["sheets"]) == 3
+    for f in ("analysis/meta.json", "analysis/palette.json", "analysis/scenes.json", "analysis/elements.json",
+              "analysis/text.json", "analysis/motion-spec.json", "analysis/scenes.md", "input/reference.mp4",
+              "manifest.json"):
         assert os.path.exists(os.path.join(pdir(env), f)), f
 
 
@@ -54,11 +57,9 @@ def test_outputs_respect_limits(first, env):
         assert cv2.imread(os.path.join(pdir(env), "analysis/frames", f)).shape[1] <= 960
 
 
-def test_segments_match_ground_truth(first, env, reference):
-    meta = json.loads(open(os.path.join(pdir(env), "analysis/meta.json")).read())
-    b = [s["t0_ms"] for s in meta["segments"][1:]]
-    assert b[0] == 3000 and b[2] == 9000 and abs(b[1] - 6000) <= 125     # ±1 sample at 8 fps
-    assert [s["in"] for s in meta["segments"]] == ["start", "cut", "gradual", "cut"]
+def test_scene_table_in_summary(first):
+    assert [x[0] for x in first["scenes"]] == ["S1", "S2", "S3", "S4"]
+    assert [x[3] for x in first["scenes"]] == ["start", "cut", "fade", "cut"]
 
 
 def test_palette_recovers_backgrounds(first, env):
@@ -73,17 +74,18 @@ def test_palette_recovers_backgrounds(first, env):
 def test_second_run_is_cache_hit_without_recompute(first, env, reference):
     before = mtimes(env)
     code, out, _ = cm(env, "analyze", str(reference[0]), "--project", "fx")
-    assert code == 0 and out["computed"] == [] and out["cached"] == ["metadata", "frames", "sheets", "colors"]
+    assert code == 0 and out["computed"] == [] and out["cached"] == STAGES
     assert mtimes(env) == before                                  # nothing rewritten
 
 
 def test_cache_hit_in_process_never_calls_compute(first, env, reference, monkeypatch):
-    from engine.analyzer import metadata, pipeline, sampling
+    from engine.analyzer import elements, metadata, pipeline, sampling, scenes, spec, text
     monkeypatch.setenv("CM_PROJECTS", env["CM_PROJECTS"])
 
     def boom(*a, **k):
         raise AssertionError("recomputed")
-    for mod, fn in ((metadata, "probe"), (sampling, "decode_samples"), (sampling, "grab_frame")):
+    for mod, fn in ((metadata, "probe"), (sampling, "decode_samples"), (sampling, "grab_frame"),
+                    (scenes, "detect"), (elements, "analyze_scene"), (text, "regions"), (spec, "build")):
         monkeypatch.setattr(mod, fn, boom)
     out = pipeline.analyze(str(reference[0]), "fx")
     assert out["computed"] == []
@@ -109,18 +111,20 @@ def test_status_done_then_stale(first, env, reference):
 
 def test_force_is_deterministic(first, env, reference):
     an = os.path.join(pdir(env), "analysis")
-    before = {f: open(os.path.join(an, f), "rb").read() for f in ("meta.json", "palette.json")}
+    before = {f: open(os.path.join(an, f), "rb").read()
+              for f in ("meta.json", "palette.json", "scenes.json", "elements.json", "motion-spec.json")}
     code, out, _ = cm(env, "analyze", str(reference[0]), "--project", "fx", "--force")
-    assert code == 0 and out["computed"] == ["metadata", "frames", "sheets", "colors"]
+    assert code == 0 and out["computed"] == STAGES
     assert {f: open(os.path.join(an, f), "rb").read() for f in before} == before
 
 
 def test_inspect_summary_and_scene(first, env):
     code, out, _ = cm(env, "inspect", "fx")
-    assert code == 0 and out["video"]["dur_ms"] == 12000 and len(out["segments"]) == 4
+    assert code == 0 and out["video"]["dur_ms"] == 12000 and len(out["scenes"]) == 4
     assert len(json.dumps(out)) < 2000                                # compact
     code, out, _ = cm(env, "inspect", "fx", "--scene", "S2")
-    assert code == 0 and out["segment"]["id"] == "S2" and out["colors"][0][0].startswith("#")
+    assert code == 0 and out["scene"]["id"] == "S2" and out["scene"]["transition_in"]["type"] == "cut"
+    assert len(out["scene"]["elements"]) == 2 and len(json.dumps(out)) < 1500
     code, out, _ = cm(env, "inspect", "fx", "--scene", "S9")
     assert code == 1 and out["error"]["code"] == "not_found"
 

@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-GEN_VERSION = "1"
+GEN_VERSION = "2"
 W, H, FPS, DUR_MS = 1280, 720, 30, 12000
 N_FRAMES = FPS * DUR_MS // 1000
 FADE = {"t_ms": 6000, "t0_ms": 5750, "t1_ms": 6250}
@@ -101,12 +101,22 @@ def element_state(el: dict, t: float) -> tuple[list[float], float]:
     return centre, alpha
 
 
-def bbox_norm(cv2, el: dict, centre: list[float]) -> list[float]:
+def ink_box(cv2, np, el: dict, centre: list[float]) -> list[int]:
+    """Pixel bbox [x, y, w, h] of the text as actually drawn (getTextSize metrics differ between builds)."""
+    canvas = np.zeros((H, W), np.uint8)
+    tw, th, base = text_box(cv2, el["text"])
+    px, py = centre[0] * W, centre[1] * H
+    cv2.putText(canvas, el["text"], (round(px - tw / 2), round(py + (th - base) / 2)), cv2.FONT_HERSHEY_DUPLEX,
+                FONT_SCALE, 255, FONT_THICK, cv2.LINE_AA)
+    ys, xs = np.nonzero(canvas > 127)
+    return [int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)]
+
+
+def bbox_norm(cv2, np, el: dict, centre: list[float]) -> list[float]:
     if el["kind"] == "text":
-        tw, th, base = text_box(cv2, el["text"])
-        w, h = tw, th + base
-    else:
-        w, h = el["size"]
+        x, y, w, h = ink_box(cv2, np, el, centre)
+        return [round(x / W, 4), round(y / H, 4), round(w / W, 4), round(h / H, 4)]
+    w, h = el["size"]
     return [round(centre[0] - w / W / 2, 4), round(centre[1] - h / H / 2, 4), round(w / W, 4), round(h / H, 4)]
 
 
@@ -145,7 +155,7 @@ def frame_at(cv2, np, i: int):
     return draw_scene(cv2, np, sc, t)
 
 
-def truth(cv2) -> dict:
+def truth(cv2, np) -> dict:
     fade_frames = [i for i in range(N_FRAMES) if FADE["t0_ms"] <= i * 1000 / FPS < FADE["t1_ms"]]
     bounds = [
         {"t_ms": 3000, "type": "cut", "frame": math.ceil(3000 * FPS / 1000)},
@@ -161,16 +171,15 @@ def truth(cv2) -> dict:
             e = {"id": el["id"], "kind": el["kind"], "color": el["color"]}
             if el["kind"] == "text":
                 e["text"] = el["text"]
-                _, th, _ = text_box(cv2, el["text"])
-                e["cap_h_norm"] = round(th / H, 4)
+                e["cap_h_norm"] = round(ink_box(cv2, np, el, el["at"])[3] / H, 4)   # caps only: ink height
             if m:
                 e["motion"] = {k: m[k] for k in ("type", "t0", "dur", "ease", "from", "to")}
                 start, _ = element_state(el, m["t0"])
                 end, _ = element_state(el, m["t0"] + m["dur"])
             else:
                 start = end = el["at"]
-            e["bbox_start"] = bbox_norm(cv2, el, start)
-            e["bbox_end"] = bbox_norm(cv2, el, end)
+            e["bbox_start"] = bbox_norm(cv2, np, el, start)
+            e["bbox_end"] = bbox_norm(cv2, np, el, end)
             els.append(e)
         scenes.append({"id": sc["id"], "t0_ms": sc["t0_ms"], "t1_ms": sc["t1_ms"], "bg": sc["bg"],
                        "transition_in": sc["in"], "elements": els})
@@ -254,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         encode(cv2, np, video)
     except RuntimeError as e:
         return done({"ok": False, "error": {"code": "encode", "msg": str(e)}}, 1)
-    t = {"key": key, "sha1": sha1_file(video), **truth(cv2)}
+    t = {"key": key, "sha1": sha1_file(video), **truth(cv2, np)}
     tmp = truth_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(t, separators=(",", ":")))
     tmp.replace(truth_path)

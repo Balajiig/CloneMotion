@@ -1,4 +1,4 @@
-"""Unit tests: metadata, sampling schedule, segmentation, sheet layout, colours."""
+"""Unit tests: metadata, sampling schedule, sheet layout, colours."""
 import numpy as np
 import pytest
 
@@ -66,24 +66,6 @@ def test_grab_frame_is_exact(reference):
     g = sampling.grab_frame(reference[0], 90, 30.0, 1280, 720, 960)
     assert g.shape == (540, 960, 3)
     assert np.abs(cv2.resize(f90, (960, 540), interpolation=cv2.INTER_AREA).astype(int) - g).mean() < 1
-
-
-def test_segments_cut_and_gradual():
-    t = [k * 125 for k in range(20)]
-    d = np.zeros(19)
-    d[5] = 80                     # cut between t=625 and 750
-    d[11:14] = 20                 # gradual 1375 -> 1750
-    segs = sampling.segments(t, d, 2500, 10.0)
-    assert [(s["t0_ms"], s["t1_ms"], s["in"]) for s in segs] == \
-        [(0, 750, "start"), (750, 1562, "cut"), (1562, 2500, "gradual")]
-    assert segs[2]["in_span"] == [1375, 1750]
-    for s in segs:                # representative sample sits inside its segment, outside transitions
-        assert s["t0_ms"] <= t[s["rep"]] < s["t1_ms"] and not 1375 < t[s["rep"]] < 1750
-
-
-def test_segments_none():
-    segs = sampling.segments([0, 125, 250], np.array([1.0, 2.0]), 375, 10.0)
-    assert len(segs) == 1 and segs[0]["t1_ms"] == 375
 
 
 # sheets ---------------------------------------------------------------------------------------------------

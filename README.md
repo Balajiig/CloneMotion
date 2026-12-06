@@ -17,9 +17,10 @@ bin/clonemotion doctor              # prints the exact fix for anything missing
 |---|---|
 | `clonemotion doctor [--json]` | dependency check, exit 3 if a required one is missing |
 | `clonemotion init <name>` | create `projects/<name>/` with a manifest |
-| `clonemotion analyze <video> [--project N]` | metadata, 8 fps samples, segment frames, contact sheets, palette (cached) |
+| `clonemotion analyze <video> [--project N]` | full chain: scenes, transitions, elements, eases, text -> motion-spec.json + scenes.md (cached per stage) |
 | `clonemotion status <project>` | stage table: done / stale / missing |
 | `clonemotion inspect <project> [--scene S2]` | compact summary |
+| `clonemotion validate <project>` | motion-spec against the schema + semantic checks |
 | `clonemotion fixture [--out DIR] [--json] [--force]` | synthetic 12 s reference + ground truth (tests) |
 
 Every command takes `--json` (summary on stdout, logs on stderr) and `--force`, and is idempotent.

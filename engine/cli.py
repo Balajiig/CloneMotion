@@ -1,4 +1,4 @@
-"""Python entrypoint for project/analyzer commands: init, analyze, status, inspect.
+"""Python entrypoint for project/analyzer commands: init, analyze, status, inspect, validate.
 
 Contract: --json -> one compact JSON object on stdout, logs on stderr. Exit 0 ok, 1 error, 2 usage, 3 missing dep.
 """
@@ -26,13 +26,14 @@ def parser() -> argparse.ArgumentParser:
         return p
 
     add("init", "create projects/<name>/ with a manifest").add_argument("name")
-    a = add("analyze", "metadata, sampling, sheets, palette (cached)")
+    a = add("analyze", "full analysis chain -> analysis/motion-spec.json (cached per stage)")
     a.add_argument("video")
     a.add_argument("--project", help="project name (default: slug of the video file name)")
     add("status", "stage table: done / stale / missing").add_argument("project")
     i = add("inspect", "compact project summary")
     i.add_argument("project")
-    i.add_argument("--scene", help="one segment, e.g. S2")
+    i.add_argument("--scene", help="one scene, e.g. S2")
+    add("validate", "check analysis/motion-spec.json against the schema").add_argument("project")
     return ap
 
 
@@ -45,6 +46,9 @@ def run(args) -> dict:
         return pl.analyze(args.video, args.project, args.force)
     if args.cmd == "status":
         return pl.status(args.project)
+    if args.cmd == "validate":
+        from engine import validate
+        return validate.run(args.project)
     return pl.inspect(args.project, args.scene)
 
 
@@ -63,11 +67,12 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     if as_json:
         print(dumps(out))
+    elif out["cmd"] == "init":
+        print(f"initialised {out['path']}" + (" (already existed)" if out.get("cached") else ""))
     else:
         from engine.analyzer.pipeline import human
-        print(f"initialised {out['path']}" + (" (already existed)" if out.get("cached") else "")
-              if out["cmd"] == "init" else human(out))
-    return EXIT_OK
+        print(human(out))
+    return EXIT_OK if out.get("ok", True) else EXIT_ERROR
 
 
 if __name__ == "__main__":

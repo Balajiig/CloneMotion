@@ -10,18 +10,20 @@ Claude reasons and orchestrates; `bin/clonemotion` computes and renders (no AI i
 Load **one** workflow file at a time from `workflows/` when its intent is active.
 
 ## Capabilities (current)
-- Project setup and manifest, cached analysis: ffprobe metadata, sparse sampling (≤8 fps, 320 px),
-  coarse segments + representative frames, contact sheets (4x3, timestamps burned in), Lab k-means palette.
-- Stage status (done / stale / missing) and compact `inspect` summaries.
-- Not yet: precise scene/fade detection, motion tracks, spec builder, brand, storyboard, render, voice, QA.
-  Say so plainly if asked; do not improvise them by hand.
+- Project setup and manifest. Cached analysis: ffprobe metadata, sampling (≤8 fps, 320 px), contact
+  sheets (4x3, timestamps), Lab k-means palette.
+- Reverse-engineering: scene cuts (±1 frame) and transition typing (cut/fade/wipe/slide/zoom/other),
+  per-scene bg + element tracks, entry/exit with fitted GSAP eases, text regions (no OCR),
+  `motion-spec.json` + `scenes.md`, `validate`.
+- Not yet: brand, storyboard, animate, render, voice, QA. Say so plainly; do not improvise them by hand.
 
 ## Intent → workflow
 | User intent | Workflow | Status |
 |---|---|---|
 | "analyse this video", "what happens in this reference", contact sheets, palette | `workflows/analyze.md` | available |
-| "clone this motion style", "generate a branded video from this" | start with `workflows/analyze.md`, then stop and report what is available | partial |
-| reverse-engineer spec, brand, storyboard, animate, voice, render, qa-compare, troubleshoot | (later milestones) | not built |
+| "reverse-engineer the timing/easing", "build the motion spec", "what eases does it use" | `workflows/reverse-engineer.md` | available |
+| "clone this motion style", "generate a branded video from this" | `analyze.md` → `reverse-engineer.md`, then stop and report what is available | partial |
+| brand, storyboard, animate, voice, render, qa-compare, troubleshoot | (later milestones) | not built |
 
 ## Invariants (never break)
 1. Evidence vs inference: every spec value carries `src` = measured | inferred | assumed and `conf` 0-1.
@@ -40,18 +42,21 @@ bin/clonemotion init <name>                           # projects/<name>/ + manif
 bin/clonemotion analyze <video> [--project <name>] [--force] [--json]
 bin/clonemotion status <project> [--json]             # done / stale / missing per stage
 bin/clonemotion inspect <project> [--scene S2] [--json]
+bin/clonemotion validate <project> [--json]           # motion-spec vs schema; exit 1 invalid, 3 no jsonschema
 ```
 All commands: `--json` → one compact JSON object on stdout, logs on stderr; idempotent; `--force` recomputes.
 Exit codes: 0 ok · 1 error (e.g. file not found, unreadable video) · 2 usage · 3 missing dependency.
 
 ## Project layout
 `projects/<name>/{input,analysis,brand,storyboard,scenes,audio,render,cache}` + `manifest.json`.
-Analysis outputs: `analysis/meta.json`, `analysis/palette.json`, `analysis/sheets/sheet-NN.jpg`,
-`analysis/frames/<Sn>_<ms>ms.jpg` (one representative frame per segment, ≤960 px).
+Analysis outputs: `analysis/scenes.md` (read this), `motion-spec.json`, `scenes.json`, `elements.json`,
+`text.json`, `palette.json`, `meta.json`, `sheets/sheet-NN.jpg`, `frames/<Sn>_<ms>ms.jpg` (rest frames).
+Claude's only hand-written file: `analysis/annotations.json` (roles/text/font/layer, src inferred).
 
 ## QA checklist (before reporting analysis results)
 - [ ] `status` shows every analysis stage `done` (none `stale`/`missing`).
-- [ ] Segment count and boundaries look plausible on the sheets (cuts land between differing tiles).
+- [ ] Scene count and boundaries look plausible on the sheets (cuts land between differing tiles).
+- [ ] `validate` passes; poor ease fits are reported as inferred, not as facts.
 - [ ] Palette top colours match what the sheets show; fades produce blended in-between colours (expected).
 - [ ] Every claim in the report is labelled measured / inferred / assumed.
 - [ ] Viewed ≤3 images; quoted timestamps from tile labels or `inspect`, not guessed.
@@ -64,4 +69,6 @@ Analysis outputs: `analysis/meta.json`, `analysis/palette.json`, `analysis/sheet
 | exit 1, `bad_video` | unreadable/no video stream/no fps | ask for another export (MP4 H.264 preferred) |
 | exit 2, `usage` | bad args or project name | names: a-z 0-9 _ - (≤64) |
 | stage `stale` | input video or analyzer params changed | rerun `analyze` (only stale stages recompute) |
-| wrong segment split | coarse threshold (sample-level) | report it; precise scene detection is a later stage |
+| wrong scene split / missed element | detector limits (flash, gradient bg, overlap) | report it; never hand-edit generated JSON |
+| `validate` exit 1 | bad annotation enum or corrupted spec | fix annotations.json, rerun `analyze` |
+| `annotation for unknown element` | stale ids after re-analysis | re-read ids via `inspect --scene` |

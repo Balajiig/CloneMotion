@@ -1,10 +1,14 @@
 """analyze / status / inspect: cached analysis stages driven by the project manifest.
 
-Stage chain: metadata -> frames -> {sheets, colors}. Each key = sha1(previous key + params + analyzer version),
-so a new video or new params invalidates exactly the stages that depend on it.
+Stage chain (each key = sha1(upstream keys + params + analyzer version)):
+  metadata -> frames -> scenes -> sheets
+                    \\-> colors      scenes -> motion, text
+  spec <- scenes + colors + motion + text + annotations.json content
+A stage is skipped when its manifest key matches and all its outputs exist; --force recomputes all.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import shutil
@@ -14,20 +18,32 @@ from engine import project as proj
 from engine.common import (ANALYZER_VERSION, EXIT_MISSING_DEP, CliError, fmt_ms, log, read_json, sha1_str,
                            video_key, write_atomic, write_json)
 
-STAGES = ("metadata", "frames", "sheets", "colors")
+STAGES = ("metadata", "frames", "scenes", "sheets", "colors", "motion", "text", "spec")
 PARAMS = {
-    "frames": {"rate_cap": 8, "cv_w": 320, "rep_w": 960, "seg_thr": 10.0, "jpeg_q": 88},
+    "frames": {"rate_cap": 8, "cv_w": 320},
+    "scenes": {"small_w": 160, "k_mad": 6.0, "floor": 0.05, "min_scene_ms": 400, "refine_ms": 500,
+               "rep_w": 960, "jpeg_q": 88},
     "sheets": {"cols": 4, "rows": 3, "max_w": 1600, "max_sheets": 3, "jpeg_q": 85},
     "colors": {"k": 5, "thumb_w": 64, "palette_k": 8, "merge_de": 12.0},
+    "motion": {"w": 480, "fps": 12, "diff_thr": 40, "eps": 0.01, "settle": 0.006},
+    "text": {"grad": "ellipse3", "close": 0.035, "min_density": 0.09},
+    "spec": {"v": "motion-spec/1"},
 }
+UPSTREAM = {"frames": ["metadata"], "scenes": ["frames"], "sheets": ["scenes"], "colors": ["frames"],
+            "motion": ["scenes"], "text": ["scenes"], "spec": ["scenes", "colors", "motion", "text"]}
 
 
-def stage_keys(vkey: str) -> dict:
-    km = sha1_str("metadata", vkey, ANALYZER_VERSION)
-    kf = sha1_str("frames", km, PARAMS["frames"], ANALYZER_VERSION)
-    return {"metadata": km[:16], "frames": kf[:16],
-            "sheets": sha1_str("sheets", kf, PARAMS["sheets"], ANALYZER_VERSION)[:16],
-            "colors": sha1_str("colors", kf, PARAMS["colors"], ANALYZER_VERSION)[:16]}
+def annotations_hash(pdir: Path | None) -> str:
+    p = pdir / "analysis" / "annotations.json" if pdir else None
+    return hashlib.sha1(p.read_bytes()).hexdigest() if p and p.exists() else "-"
+
+
+def stage_keys(vkey: str, pdir: Path | None = None) -> dict:
+    keys = {"metadata": sha1_str("metadata", vkey, ANALYZER_VERSION)}
+    for s in STAGES[1:]:
+        extra = annotations_hash(pdir) if s == "spec" else None
+        keys[s] = sha1_str(s, [keys[u] for u in UPSTREAM[s]], PARAMS[s], extra, ANALYZER_VERSION)
+    return {k: v[:16] for k, v in keys.items()}
 
 
 def _cv():
@@ -61,9 +77,146 @@ def _fresh(m: dict, pdir: Path, stage: str, key: str) -> bool:
             and all((pdir / o).exists() for o in st.get("outputs", [])))
 
 
-def _done(m: dict, pdir: Path, stage: str, key: str, outputs: list[Path]) -> None:
-    m["stages"][stage] = {"status": "done", "key": key, "outputs": [str(o.relative_to(pdir)) for o in outputs]}
-    proj.save(pdir, m)
+def _clear(d: Path, pattern: str) -> None:
+    d.mkdir(parents=True, exist_ok=True)
+    for old in d.glob(pattern):
+        old.unlink()
+
+
+class Run:
+    """One analyze invocation: lazily loaded intermediate data shared between stages."""
+
+    def __init__(self, pdir: Path, dest: Path, vkey: str, keys: dict):
+        self.pdir, self.dest, self.vkey, self.keys = pdir, dest, vkey, keys
+        self.an, self.cache = pdir / "analysis", pdir / "cache" / vkey
+        self._samples = None
+
+    @property
+    def npz(self) -> Path:
+        return self.cache / f"samples-{self.keys['frames']}.npz"
+
+    def samples(self):
+        if self._samples is None:
+            import numpy as np
+            with np.load(self.npz) as z:
+                self._samples = (z["samples"], z["t_ms"].tolist(), z["idx"].tolist())
+        return self._samples
+
+    def j(self, rel: str):
+        return read_json(self.pdir / rel)
+
+    # stages ----------------------------------------------------------------------------------------------
+    def metadata(self) -> list[Path]:
+        from engine.analyzer import metadata
+        log(f"[metadata] ffprobe {self.dest.name}")
+        meta = metadata.probe(self.dest)
+        write_json(self.cache / "probe.json", meta)
+        return [self.cache / "probe.json"]
+
+    def frames(self) -> list[Path]:
+        cv2, np = _cv()
+        from engine.analyzer import sampling
+        pf = PARAMS["frames"]
+        meta = read_json(self.cache / "probe.json")
+        idx, rate = sampling.schedule(meta["fps"], meta["frames"], pf["rate_cap"])
+        log(f"[frames] sampling {len(idx)} frames at {rate:g} fps, {pf['cv_w']} px")
+        samples = sampling.decode_samples(self.dest, idx, meta["w"], meta["h"], pf["cv_w"])
+        idx = idx[:len(samples)]
+        t_ms = [sampling.frame_ms(i, meta["fps"]) for i in idx]
+        buf = io.BytesIO()
+        np.savez_compressed(buf, samples=samples, idx=np.array(idx), t_ms=np.array(t_ms))
+        _clear(self.cache, "samples-*.npz")
+        write_atomic(self.npz, buf.getvalue())
+        self._samples = (samples, t_ms, idx)
+        out = {"v": "meta/1", "vkey": self.vkey, "file": str(self.dest.relative_to(self.pdir)), **meta,
+               "analysis": {"rate": rate, "w": samples.shape[2], "h": samples.shape[1], "n": len(idx),
+                            "src": "measured"}, "samples_ms": t_ms}
+        write_json(self.an / "meta.json", out)
+        return [self.npz, self.an / "meta.json"]
+
+    def scenes(self) -> list[Path]:
+        cv2, np = _cv()
+        from engine.analyzer import sampling, scenes
+        meta = self.j("analysis/meta.json")
+        samples, t_ms, idx = self.samples()
+        log("[scenes] detecting boundaries + typing transitions")
+        res = scenes.detect(self.dest, meta, samples, t_ms, idx)
+        ps = PARAMS["scenes"]
+        fdir = self.an / "frames"
+        _clear(fdir, "*.jpg")
+        outs = []
+        for s in res["scenes"]:
+            c0, c1 = s["clean"]
+            back = int(round(min(300, 0.1 * (s["t1_ms"] - s["t0_ms"])) * meta["fps"] / 1000))
+            i = max(c0, c1 - back)
+            img = sampling.grab_frame(self.dest, i, meta["fps"], meta["w"], meta["h"], ps["rep_w"])
+            p = fdir / f"{s['id']}_{sampling.frame_ms(i, meta['fps']):06d}ms.jpg"
+            write_atomic(p, cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, ps["jpeg_q"]])[1].tobytes())
+            s["rest_frame"], s["file"] = i, str(p.relative_to(self.pdir))
+            outs.append(p)
+        write_json(self.an / "scenes.json", res)
+        return [self.an / "scenes.json", *outs]
+
+    def sheets(self) -> list[Path]:
+        from engine.analyzer import sheets
+        ps = PARAMS["sheets"]
+        samples, t_ms, _ = self.samples()
+        sc = self.j("analysis/scenes.json")["scenes"]
+        seg = lambda t: next((s["id"] for s in reversed(sc) if t >= s["t0_ms"]), "S1")
+        picks = sheets.pick(len(samples), ps["cols"] * ps["rows"] * ps["max_sheets"])
+        log(f"[sheets] {len(picks)} tiles")
+        return sheets.render(samples, picks, [sheets.label(t_ms[k], seg(t_ms[k])) for k in picks],
+                             self.an / "sheets", ps["jpeg_q"])
+
+    def colors(self) -> list[Path]:
+        from engine.analyzer import colors as col
+        pc = PARAMS["colors"]
+        samples, t_ms, _ = self.samples()
+        log(f"[colors] k-means k={pc['k']} on {len(samples)} thumbnails")
+        per = [col.sample_colors(img, pc["k"], pc["thumb_w"]) for img in samples]
+        glob = col.global_palette(per, pc["palette_k"], pc["merge_de"])
+        r = lambda v: [round(x, 1) for x in v]
+        write_json(self.an / "palette.json", {
+            "v": "palette/1", "space": "Lab", "k": pc["k"], "src": "measured",
+            "global": [{"hex": col.lab_to_hex(c), "share": round(s, 4), "lab": r(c)} for c, s in glob],
+            "samples": [{"t": t, "c": [[col.lab_to_hex(c), round(s, 3)] for c, s in cols]}
+                        for t, cols in zip(t_ms, per)]})
+        return [self.an / "palette.json"]
+
+    def motion(self) -> list[Path]:
+        _cv()
+        from engine.analyzer import elements
+        meta = self.j("analysis/meta.json")
+        out = []
+        for s in self.j("analysis/scenes.json")["scenes"]:
+            log(f"[motion] {s['id']} {fmt_ms(s['t0_ms'])}-{fmt_ms(s['t1_ms'])}")
+            out.append(elements.analyze_scene(self.dest, meta, s))
+        write_json(self.an / "elements.json", {"v": "elements/1", "scenes": out})
+        return [self.an / "elements.json"]
+
+    def text(self) -> list[Path]:
+        cv2, _ = _cv()
+        from engine.analyzer import text
+        res = []
+        for s in self.j("analysis/scenes.json")["scenes"]:
+            img = cv2.imread(str(self.pdir / s["file"]))
+            res.append({"id": s["id"], "frame": s["file"], "regions": text.regions(img)})
+        log(f"[text] {sum(len(r['regions']) for r in res)} text regions")
+        write_json(self.an / "text.json", {"v": "text/1", "src": "measured", "scenes": res})
+        return [self.an / "text.json"]
+
+    def spec(self) -> list[Path]:
+        from engine.analyzer import spec as sp
+        ap = self.an / "annotations.json"
+        notes = read_json(ap) if ap.exists() else {}
+        spec, warnings = sp.build(self.j("analysis/meta.json"), self.j("analysis/palette.json"),
+                                  self.j("analysis/scenes.json"), self.j("analysis/elements.json"),
+                                  self.j("analysis/text.json"), notes)
+        for w in warnings:
+            log(f"[spec] warning: {w}")
+        write_json(self.an / "motion-spec.json", spec)
+        write_atomic(self.an / "scenes.md", sp.scenes_md(spec))
+        return [self.an / "motion-spec.json", self.an / "scenes.md"]
 
 
 def analyze(video: str, name: str | None = None, force: bool = False) -> dict:
@@ -75,127 +228,35 @@ def analyze(video: str, name: str | None = None, force: bool = False) -> dict:
     if not (pdir / "manifest.json").exists():
         proj.init(name)
     pdir, m = proj.load(name)
-    cv2, np = _cv()
-    from engine.analyzer import colors as col
-    from engine.analyzer import metadata, sampling, sheets
-
+    _cv()
     vkey = video_key(src)
     dest = ingest(src, pdir, vkey)
     m["input"] = {"file": str(dest.relative_to(pdir)), "vkey": vkey, "size": dest.stat().st_size}
-    keys = stage_keys(vkey)
-    cache = pdir / "cache" / vkey
-    an = pdir / "analysis"
+    keys = stage_keys(vkey, pdir)
+    run = Run(pdir, dest, vkey, keys)
     computed, cached = [], []
-    run = lambda s: force or not _fresh(m, pdir, s, keys[s])
-
-    def fail(stage: str, e: Exception):
-        m["stages"][stage] = {"status": "failed", "error": str(e)[:500]}
-        proj.save(pdir, m)
-
-    # metadata ---------------------------------------------------------------------------------------------
-    probe_path = cache / "probe.json"
-    if run("metadata"):
-        log(f"[metadata] ffprobe {dest.name}")
+    for stage in STAGES:
+        if not force and _fresh(m, pdir, stage, keys[stage]):
+            cached.append(stage)
+            continue
         try:
-            meta = metadata.probe(dest)
+            outputs = getattr(run, stage)()
         except CliError as e:
-            fail("metadata", e)
+            m["stages"][stage] = {"status": "failed", "error": e.msg[:500]}
+            proj.save(pdir, m)
             raise
-        write_json(probe_path, meta)
-        _done(m, pdir, "metadata", keys["metadata"], [probe_path])
-        computed.append("metadata")
-    else:
-        meta = read_json(probe_path)
-        cached.append("metadata")
-
-    # frames (samples + coarse segments + representative JPEGs + meta.json) --------------------------------
-    pf = PARAMS["frames"]
-    npz = cache / f"samples-{keys['frames']}.npz"
-    if run("frames"):
-        idx, rate = sampling.schedule(meta["fps"], meta["frames"], pf["rate_cap"])
-        log(f"[frames] sampling {len(idx)} frames at {rate:g} fps, {pf['cv_w']} px")
-        samples = sampling.decode_samples(dest, idx, meta["w"], meta["h"], pf["cv_w"])
-        idx = idx[:len(samples)]
-        t_ms = [sampling.frame_ms(i, meta["fps"]) for i in idx]
-        d = sampling.diffs(samples)
-        segs = sampling.segments(t_ms, d, meta["dur_ms"], pf["seg_thr"])
-        buf = io.BytesIO()
-        np.savez_compressed(buf, samples=samples, idx=np.array(idx), t_ms=np.array(t_ms), diff=d)
-        for old in cache.glob("samples-*.npz"):
-            old.unlink()
-        write_atomic(npz, buf.getvalue())
-        fdir = an / "frames"
-        fdir.mkdir(parents=True, exist_ok=True)
-        for old in fdir.glob("*.jpg"):
-            old.unlink()
-        frame_paths = []
-        for s in segs:
-            i = idx[s["rep"]]
-            img = sampling.grab_frame(dest, i, meta["fps"], meta["w"], meta["h"], pf["rep_w"])
-            p = fdir / f"{s['id']}_{t_ms[s['rep']]:06d}ms.jpg"
-            write_atomic(p, cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, pf["jpeg_q"]])[1].tobytes())
-            s["rep_ms"], s["rep_frame"], s["file"] = t_ms[s["rep"]], i, str(p.relative_to(pdir))
-            del s["rep"]
-            frame_paths.append(p)
-        meta_out = {"v": "meta/1", "vkey": vkey, "file": m["input"]["file"], **meta,
-                    "analysis": {"rate": rate, "w": samples.shape[2], "h": samples.shape[1], "n": len(idx),
-                                 "seg_thr": pf["seg_thr"], "src": "measured"},
-                    "samples_ms": t_ms,
-                    "segments": segs, "segments_note": "coarse (sample-level); precise scenes come from `scenes`"}
-        write_json(an / "meta.json", meta_out)
-        _done(m, pdir, "frames", keys["frames"], [npz, an / "meta.json", *frame_paths])
-        computed.append("frames")
-    else:
-        cached.append("frames")
-    meta_out = read_json(an / "meta.json")
-    lazy = {}
-
-    def samples_data():
-        if not lazy:
-            with np.load(npz) as z:
-                lazy.update(samples=z["samples"], t_ms=z["t_ms"].tolist())
-        return lazy["samples"], lazy["t_ms"]
-
-    def seg_of(t: int) -> str:
-        return next((s["id"] for s in reversed(meta_out["segments"]) if t >= s["t0_ms"]), "S1")
-
-    # sheets -----------------------------------------------------------------------------------------------
-    ps = PARAMS["sheets"]
-    if run("sheets"):
-        samples, t_ms = samples_data()
-        picks = sheets.pick(len(samples), ps["cols"] * ps["rows"] * ps["max_sheets"])
-        log(f"[sheets] {len(picks)} tiles")
-        paths = sheets.render(samples, picks, [sheets.label(t_ms[k], seg_of(t_ms[k])) for k in picks],
-                              an / "sheets", ps["jpeg_q"])
-        _done(m, pdir, "sheets", keys["sheets"], paths)
-        computed.append("sheets")
-    else:
-        cached.append("sheets")
-
-    # colors -----------------------------------------------------------------------------------------------
-    pc = PARAMS["colors"]
-    if run("colors"):
-        samples, t_ms = samples_data()
-        log(f"[colors] k-means k={pc['k']} on {len(samples)} thumbnails")
-        per = [col.sample_colors(img, pc["k"], pc["thumb_w"]) for img in samples]
-        glob = col.global_palette(per, pc["palette_k"], pc["merge_de"])
-        r = lambda v: [round(x, 1) for x in v]
-        palette = {"v": "palette/1", "space": "Lab", "k": pc["k"], "src": "measured",
-                   "global": [{"hex": col.lab_to_hex(c), "share": round(s, 4), "lab": r(c)} for c, s in glob],
-                   "samples": [{"t": t, "c": [[col.lab_to_hex(c), round(s, 3)] for c, s in cols]}
-                               for t, cols in zip(t_ms, per)]}
-        write_json(an / "palette.json", palette)
-        _done(m, pdir, "colors", keys["colors"], [an / "palette.json"])
-        computed.append("colors")
-    else:
-        cached.append("colors")
-
+        m["stages"][stage] = {"status": "done", "key": keys[stage],
+                              "outputs": [str(o.relative_to(pdir)) for o in outputs]}
+        proj.save(pdir, m)
+        computed.append(stage)
     proj.save(pdir, m)
-    pal = read_json(an / "palette.json")
+    sc = read_json(pdir / "analysis" / "scenes.json")["scenes"]
+    pal = read_json(pdir / "analysis" / "palette.json")
     return {"ok": True, "cmd": "analyze", "project": name, "vkey": vkey, "computed": computed, "cached": cached,
-            "segments": len(meta_out["segments"]), "palette": [p["hex"] for p in pal["global"][:6]],
-            "sheets": m["stages"]["sheets"]["outputs"], "frames": len(meta_out["segments"]),
-            "meta": "analysis/meta.json"}
+            "scenes": [[s["id"], s["t0_ms"], s["t1_ms"], s["in"]["type"] if s["in"] else "start"] for s in sc],
+            "palette": [p["hex"] for p in pal["global"][:6]],
+            "sheets": m["stages"]["sheets"]["outputs"], "spec": "analysis/motion-spec.json",
+            "scenes_md": "analysis/scenes.md"}
 
 
 def status(name: str) -> dict:
@@ -203,7 +264,7 @@ def status(name: str) -> dict:
     inp = m.get("input")
     path = pdir / inp["file"] if inp else None
     live = video_key(path) if path and path.exists() else None
-    keys = stage_keys(live) if live else {}
+    keys = stage_keys(live, pdir) if live else {}
     rows = []
     for s in STAGES:
         st = m["stages"].get(s) or {}
@@ -219,38 +280,51 @@ def status(name: str) -> dict:
             "input_changed": bool(live and inp and live != inp["vkey"]), "stages": rows}
 
 
+def _brief_motion(m: dict) -> str:
+    v = lambda k: m[k]["v"]
+    if v("type") in ("none", "cut"):
+        return v("type")
+    d = "" if v("dir") == "none" else f" {v('dir')}"
+    return f"{v('type')}{d} {v('t0')}+{v('dur')} {v('ease')} ({m['ease']['src'][0]}{m['ease']['conf']})"
+
+
 def inspect(name: str, scene: str | None = None) -> dict:
     pdir, m = proj.load(name)
     st = {r["stage"]: r["status"] for r in status(name)["stages"]}
     out = {"ok": True, "cmd": "inspect", "project": name, "stages": st}
-    mp, pp = pdir / "analysis" / "meta.json", pdir / "analysis" / "palette.json"
-    if not mp.exists():
+    an = pdir / "analysis"
+    if not (an / "meta.json").exists():
         out["hint"] = f"run: clonemotion analyze <video> --project {name}"
         return out
-    meta = read_json(mp)
-    segs = meta["segments"]
-    pal = read_json(pp) if pp.exists() else None
+    meta = read_json(an / "meta.json")
+    spec = read_json(an / "motion-spec.json") if (an / "motion-spec.json").exists() else None
+    scn = read_json(an / "scenes.json")["scenes"] if (an / "scenes.json").exists() else []
     if scene:
-        seg = next((s for s in segs if s["id"] == scene), None)
-        if seg is None:
-            raise CliError(f"no segment {scene} (have {', '.join(s['id'] for s in segs)})", "not_found")
-        out["segment"] = seg
-        if pal:
-            hist = {}
-            inside = [p for p in pal["samples"] if seg["t0_ms"] <= p["t"] < seg["t1_ms"]]
-            for p in inside:
-                for hx, s in p["c"]:
-                    hist[hx] = hist.get(hx, 0) + s / max(1, len(inside))
-            out["colors"] = [[h, round(s, 3)] for h, s in sorted(hist.items(), key=lambda x: -x[1])[:5]]
+        s = next((x for x in (spec or {}).get("scenes", []) if x["id"] == scene), None)
+        raw = next((x for x in scn if x["id"] == scene), None)
+        if s is None or raw is None:
+            raise CliError(f"no scene {scene} (have {', '.join(x['id'] for x in scn) or 'none'})", "not_found")
+        ti = s["transition_in"]
+        out["scene"] = {
+            "id": scene, "t0_ms": s["t0_ms"]["v"], "t1_ms": s["t1_ms"]["v"], "bg": s["bg"]["colors"]["v"],
+            "transition_in": {k: ti[k]["v"] for k in ti} | {"conf": ti["type"]["conf"]},
+            "rest_frame": raw["file"],
+            "elements": [{"id": e["id"], "role": e["role"]["v"], "bbox": e["bbox_norm"]["v"],
+                          "entry": _brief_motion(e["entry"]), "exit": _brief_motion(e["exit"]),
+                          **({"text": e["text"]["content"]["v"] or "?"} if "text" in e else {}),
+                          **({"path_pts": len(e["path"])} if "path" in e else {})} for e in s["elements"]]}
         return out
+    pal = read_json(an / "palette.json") if (an / "palette.json").exists() else None
     out.update({
         "input": meta["file"], "vkey": meta["vkey"][:12],
         "video": {k: meta[k] for k in ("w", "h", "fps", "dur_ms", "frames", "codec", "has_audio", "vfr")},
-        "sampling": {k: meta["analysis"][k] for k in ("rate", "n", "w", "h")},
-        "segments": [[s["id"], s["t0_ms"], s["t1_ms"], s["in"]] for s in segs],
+        "scenes": [[s["id"], s["t0_ms"], s["t1_ms"], s["in"]["type"] if s["in"] else "start",
+                    len(next((x["elements"] for x in spec["scenes"] if x["id"] == s["id"]), [])) if spec else None]
+                   for s in scn],
         "palette": [[p["hex"], p["share"]] for p in pal["global"]] if pal else None,
         "sheets": (m["stages"].get("sheets") or {}).get("outputs", []),
-        "frames": [s["file"] for s in segs],
+        "frames": [s["file"] for s in scn],
+        "spec": "analysis/motion-spec.json" if spec else None,
     })
     return out
 
@@ -265,21 +339,29 @@ def human(summary: dict) -> str:
         return "\n".join(lines)
     if c == "analyze":
         return (f"analyzed {summary['project']}: computed {summary['computed'] or 'nothing'}, "
-                f"cached {summary['cached'] or 'nothing'}\n  segments {summary['segments']}  "
-                f"palette {' '.join(summary['palette'])}\n  sheets " + " ".join(summary["sheets"]))
+                f"cached {summary['cached'] or 'nothing'}\n  scenes "
+                + "  ".join(f"{i} {fmt_ms(a)}-{fmt_ms(b)} ({t})" for i, a, b, t in summary["scenes"])
+                + f"\n  palette {' '.join(summary['palette'])}\n  sheets " + " ".join(summary["sheets"])
+                + f"\n  spec {summary['spec']}  table {summary['scenes_md']}")
     if c == "inspect":
-        if "segment" in summary:
-            s = summary["segment"]
-            return (f"{s['id']} {fmt_ms(s['t0_ms'])}-{fmt_ms(s['t1_ms'])} in={s['in']} rep={s['file']}\n"
-                    f"  colors {summary.get('colors')}")
+        if "scene" in summary:
+            s = summary["scene"]
+            lines = [f"{s['id']} {fmt_ms(s['t0_ms'])}-{fmt_ms(s['t1_ms'])} bg {s['bg']} in {s['transition_in']}"]
+            lines += [f"  {e['id']} {e['role']} entry: {e['entry']} exit: {e['exit']}" for e in s["elements"]]
+            return "\n".join(lines)
         if "video" not in summary:
             return f"{summary['project']}: {summary['stages']}  {summary.get('hint', '')}"
         v = summary["video"]
-        lines = [f"{summary['project']}  {summary['input']}  {v['w']}x{v['h']} @{v['fps']:g} "
-                 f"{fmt_ms(v['dur_ms'])}  audio={v['has_audio']}",
-                 "segments " + "  ".join(f"{i} {fmt_ms(a)}-{fmt_ms(b)} ({t})" for i, a, b, t in summary["segments"]),
-                 "palette  " + " ".join(f"{h}:{s:.2f}" for h, s in (summary["palette"] or [])),
-                 "sheets   " + " ".join(summary["sheets"]),
-                 "stages   " + " ".join(f"{k}={v}" for k, v in summary["stages"].items())]
-        return "\n".join(lines)
+        return "\n".join([
+            f"{summary['project']}  {summary['input']}  {v['w']}x{v['h']} @{v['fps']:g} {fmt_ms(v['dur_ms'])}  "
+            f"audio={v['has_audio']}",
+            "scenes   " + "  ".join(f"{i} {fmt_ms(a)}-{fmt_ms(b)} ({t}, {n} el)" for i, a, b, t, n in summary["scenes"]),
+            "palette  " + " ".join(f"{h}:{s:.2f}" for h, s in (summary["palette"] or [])),
+            "sheets   " + " ".join(summary["sheets"]),
+            "stages   " + " ".join(f"{k}={v}" for k, v in summary["stages"].items())])
+    if c == "validate":
+        if summary["ok"]:
+            return f"{summary['file']}: valid ({summary['scenes']} scenes)"
+        return f"{summary['file']}: {len(summary['errors'])} error(s)\n" + "\n".join(
+            f"  {e['path']}: {e['msg']}" for e in summary["errors"])
     return str(summary)

@@ -16,6 +16,7 @@ commands:
   analyze <video> [--project N]  metadata, sampling, frames, contact sheets, palette (cached)
   status <project>               stage table: done / stale / missing
   inspect <project> [--scene S2] compact summary
+  validate <project>             check analysis/motion-spec.json against the schema
   fixture                        generate the synthetic reference video (tests/fixtures/make_reference.py)
 USAGE
 }
@@ -29,7 +30,7 @@ need_py() {
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   doctor)  need_py; exec "$PY" "$ROOT/engine/doctor.py" "$@" ;;
-  init|analyze|status|inspect)
+  init|analyze|status|inspect|validate)
            need_py; PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m engine.cli "$cmd" "$@" ;;
   fixture) need_py; exec "$PY" "$ROOT/tests/fixtures/make_reference.py" "$@" ;;
   -h|--help|help) usage; exit 0 ;;

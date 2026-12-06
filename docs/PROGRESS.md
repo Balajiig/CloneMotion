@@ -59,6 +59,52 @@ Status: done.
 - Known limits: CFR assumed (meta reports `vfr`). Segments are sample-level (+-125 ms) and are not scene
   detection. Sheets show <=36 evenly spaced samples, so per-scene detail sheets come in M2.
 
+## M2 - Reverse-engineering: scenes, transitions, elements, easing, text, spec
+
+Plan
+1. Stage chain: metadata -> frames -> scenes -> {sheets, colors, motion, text} -> spec. Each stage is
+   cached by key. Sheets now label tiles with detected scene ids. Rep frames move to the scenes stage
+   (one "rest" frame per scene), and M1's coarse segments are removed.
+2. scenes.py: coarse score on the 8 fps samples (160 px): colour abs-diff + colour-histogram distance, with
+   adaptive threshold median + k*MAD (floor). Each candidate is refined at native fps inside +-0.5 s:
+   abs-diff extent -> cut (<=2 frames) or gradual. Min scene length 0.4 s. Transition typing uses a
+   2-parameter blend fit (fade/dip), Farneback flow coherence (slide dir) and radial flow (zoom in/out),
+   then an A/B binary-pixel test with a moving front (wipe dir), else other. Fades also get an ease fit.
+3. easing.py: GSAP models (linear, power1-3 in/out/inOut, sine, expo, back) with cubic-bezier. Grid
+   search over t0/dur plus closed-form least squares of the free endpoint; RMSE relative to the observed range.
+4. elements.py: per scene at 12 fps (480 px): modal border colour = bg; |frame-bg| mask -> close/open ->
+   connected components; nearest-neighbour tracking with merge/occlusion gaps and edge-clipping
+   correction. Entry/exit = first/last motion (move/slide + dir) or opacity change (fade); path only for movers.
+5. text.py: morphological gradient + Otsu + horizontal close -> CC filtered by edge density/transitions.
+   Gives size_norm and align; content/role/layer come from Claude via analysis/annotations.json (inferred).
+6. spec.py: motion-spec.json (compact) + analysis/scenes.md. `clonemotion validate <project>` checks the
+   schema plus semantics (exit 1 invalid, exit 3 if jsonschema is missing).
+7. Tests vs fixture truth: cuts +-1 frame, fade typed as fade, ease families, spec validates, corrupt
+   spec fails. Plus synthetic slide/wipe/zoom unit tests for transition typing.
+
+Status: done.
+
+### M2 result (fixture)
+- Scenes: cuts at 3000/9000 ms (frames 90/270, exact). Fade at 6000 ms, 500 ms, ease linear (err 0.006).
+- Elements: 8/8 found, backgrounds within ~5 RGB levels. Entries:
+  S1 dot move right 500+2000 power2.inOut (exact). S4 dot identical, tracked through its overlap with the title.
+  S4 title fade 9291+625 linear (truth 9300+600).
+  S2 square slide down 3300+967 power1.out and S3 bar slide left 6533+967 power2.out (truth 3300+1200,
+  6500+1000, power2.out). Off-frame starts can't be observed, so they are assumed to be just outside the
+  frame and the timing is marked inferred.
+- Text: 4/4 titles found by morphological gradient; glyph height within 0.02 of truth.
+- Spec: 18 KB compact, `validate` OK. The analyze run took 8 s; annotating rebuilds only `spec`.
+- Tests: 70 pass with jsonschema; without it 61 pass + schema tests skip.
+- Deviations from the brief:
+  - Scene scores use colour, not gray, abs-diff and histograms: the fixture's S2->S3 fade is near
+    isoluminant (gray 143->121), so gray would miss it.
+  - Phase correlation backs up Farneback for large slide shifts (>~15 px/frame at 160 px).
+  - Fixture truth now records the text ink box: getTextSize metrics differ on OpenCV 5.
+- Known limits:
+  - Duration of off-frame slides (shape ambiguity, labelled inferred).
+  - Gradient/textured backgrounds weaken the modal-border bg + diff mask.
+  - Exit motions are only fitted when the element is still between entry and exit.
+  - Scale/rotate entries are not detected yet; effects[] is empty.
+
 ## Next
-M2 - Scene detection (cuts + fades with ms boundaries vs fixture truth), motion tracks, ease fitting,
-analysis/summary.md.
+M3 - Brand profile + storyboard (brand intake, template mapping from spec scenes).
