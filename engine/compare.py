@@ -188,6 +188,8 @@ def easing_rows(sb: dict, spec: dict, planned: list[dict], out_spec: dict, sampl
                          "ref_t": round(_v(e["entry"]["t0"]) - _v(next(x for x in spec["scenes"] if any(
                              y["id"] == e["id"] for y in x["elements"]))["t0_ms"])),
                          "plan_t": b["t_ms"], "out_t": None if not m else round(_v(m["entry"]["t0"]) - p["start_ms"]),
+                         "ref_dur": round(_v(e["entry"]["dur"])), "plan_dur": b.get("dur_ms"),
+                         "out_dur": None if not m else round(_v(m["entry"]["dur"])),
                          "vs_ref": grade_ease(ref_e, out_e) if out_e and out_e != "none" else "n/a",
                          "plan_vs_ref": grade_ease(ref_e, b["ease"])})
     return rows
@@ -350,7 +352,7 @@ def report_md(name: str, fmt: str, preview: bool, data: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-def run(name: str, fmt: str | None = None, preview: bool = False, force: bool = False) -> dict:
+def run(name: str, fmt: str | None = None, preview: bool = False, force: bool = False, video_out: bool = False) -> dict:
     from engine import brand as br
     if fmt and fmt not in compose.FORMATS:
         raise CliError(f"--format must be one of {', '.join(compose.FORMATS)}", "usage", 2)
@@ -407,7 +409,11 @@ def run(name: str, fmt: str | None = None, preview: bool = False, force: bool = 
     write_json(qdir / "compare.json", data)
     md = report_md(name, fmt, preview, data)
     write_atomic(qdir / "compare.md", md)
-    return {"ok": True, "cmd": "compare", "project": name, "format": fmt, "preview": preview,
-            "report": str((qdir / "compare.md").relative_to(pdir)), "json": str((qdir / "compare.json").relative_to(pdir)),
-            "sheets": sheet_files, "measured": meas["computed"] or "cached",
-            "verdict": {k: len(v) for k, v in data["verdict"].items()}, "summary": data["verdict"]}
+    out = {"ok": True, "cmd": "compare", "project": name, "format": fmt, "preview": preview,
+           "report": str((qdir / "compare.md").relative_to(pdir)), "json": str((qdir / "compare.json").relative_to(pdir)),
+           "sheets": sheet_files, "measured": meas["computed"] or "cached",
+           "verdict": {k: len(v) for k, v in data["verdict"].items()}, "summary": data["verdict"]}
+    if video_out:
+        from engine import compare_video
+        out["video"] = compare_video.render(pdir, qdir, pdir / spec["source"]["file"], video, sb, spec, planned, data, force)
+    return out

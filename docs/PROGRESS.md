@@ -288,6 +288,49 @@ Deviations / notes
 - doctor now checks Python Playwright + Chromium (the renderer is Python since M4) and accepts CM_GSAP / CM_TSC.
 - Empty templates/transitions/ removed (transitions live in the runtime + zoom-transition template).
 
+## M6 - Distribution (no new core features)
+
+Plan
+1. Install paths: `.claude-plugin/plugin.json` (skills -> ./.claude/skills/clone-motion) + `.claude-plugin/marketplace.json`
+   (one plugin, source ./), so `npx skills add <owner>/CloneMotion` and `/plugin marketplace add` both find the
+   skill. SKILL.md gains one setup line: an installed skill runs the CLI from a CloneMotion checkout
+   (`$CLONEMOTION_HOME`, or `$CLAUDE_PLUGIN_ROOT` for the plugin). README documents both. Verified on a clean
+   `git clone` of the commit: `npx skills add <clone>` (local path), `claude plugin validate`.
+2. examples/: `make_example.py` (original synthetic 9:16 clip, 10 s, 4 scenes, shapes + invented words; deterministic)
+   with the generated `reference.mp4` committed, and `brands/tidewell/` (invented brand: brand.json + SVG assets).
+   `clonemotion demo [--project N]`: analyze -> brand init/validate -> storyboard 9:16 -> validate -> preview
+   render (silent), per-step timings in --json; target < 2 min on this machine.
+3. `clonemotion compare <p> --video`: after the normal compare, writes qa/<fmt>/compare.mp4: 1080x1080, <= 15 s
+   (sped up when the output is longer), reference left / output right, mapped scene by scene (output scene k at
+   fraction f shows reference scene k at the same fraction), a timeline under each panel with scene-cut markers
+   (type labelled, playhead), a boundary flash label, and an easing inset per panel (reference fitted ease vs
+   measured output ease for the active beat, dot at the current progress). Also compare.gif (540 px, 12 fps).
+4. README hero = docs/media/compare.gif from the example project. Tests: manifests, example brand + clip,
+   demo timing, compare video size/duration. Commit, no push.
+
+Status: done.
+
+### M6 result
+- Clean clone (`git clone` of the commit into a scratch folder, a separate empty consumer repo):
+  `npx skills add <clone> -a claude-code -y --copy` (skills 1.5.18, telemetry off) found `clone-motion` via
+  plugin.json and installed SKILL.md + all 8 workflows into `.claude/skills/`. `claude plugin validate` passes for
+  the plugin (skill `clone-motion:clone-motion`, `clonemotion` on PATH) and the marketplace. `demo` run from the
+  consumer folder via `$CLONEMOTION_HOME/bin/clonemotion` with `CM_PROJECTS=$PWD/projects`: 17.5 s cold.
+- demo here: 24 s cold (analyze 15 s, preview 9 s), < 1 s cached. Final render of the demo 44 s.
+- compare --video on the demo final: 288 frames 1080x1080 (9.6 s, no speed-up needed), GIF 1.1 MB -> README hero.
+  The demo compare is honest about its limits: an in-scene wipe is measured as an extra cut (scene count 4 vs 5,
+  one transition "differs"); easing 1/1 match, 3 beats not separable.
+- Tests: 174 passed, 1 skipped (Kokoro-only) in 6 min 51 s; tests/test_distribution.py adds 7.
+
+Deviations / notes
+- `/plugin marketplace add` + `/plugin install` were validated with `claude plugin validate`, not installed into
+  this machine's Claude config. `npx skills add Balajiig/CloneMotion` (GitHub) needs the push; verified with the
+  local clone path, which takes the same discovery path.
+- An installed skill still needs a CloneMotion checkout with its deps (the skill is the router, the CLI does the
+  work); SKILL.md says how to find it (`CLONEMOTION_HOME`, `CLAUDE_PLUGIN_ROOT`, or PATH for the plugin).
+- examples/make_example.py reuses the fixture generator's drawing/encoder with its own scene table; the 87 KB clip is
+  committed so the demo needs no generation step. The clean clone used CM_GSAP / CM_TSC (no network for `npm i`).
+
 ## Next
-M6 candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic
+M7 candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic
 captions from voice timings, text-region aware layout transfer, and a faster encoder preset for previews.

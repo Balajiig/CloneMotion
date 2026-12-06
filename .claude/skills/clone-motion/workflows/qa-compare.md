@@ -22,6 +22,13 @@ Needs: `analysis/motion-spec.json`, `storyboard/storyboard.json`, and a render o
    Never call "similar" a match. `n/a` = not measurable in the output (motion merged with a panel, or the
    analyzer's type confidence < 0.5); say so instead of guessing.
 
+## Split-screen video (`compare <p> --video`)
+`qa/<fmt>/compare.mp4` (1080x1080, <= 15 s, sped up uniformly if longer) + `compare.gif` (540 px, 12 fps).
+Reference left, output right; output scene k at fraction f shows its reference scene at the same fraction. Under
+each panel: that video's scene cuts (type labelled) + playhead; a flash label on each boundary; an ease inset per
+panel (left: fitted reference ease, right: measured output ease, or "planned, not separable"). Overlays come from
+compare.json, nothing new is measured. Do not view the MP4; if needed, view ONE frame grab. Cached by key.
+
 ## Grades
 | metric | match | similar |
 |---|---|---|

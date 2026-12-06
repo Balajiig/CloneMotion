@@ -1,0 +1,11 @@
+{
+  "name": "clone-motion",
+  "version": "0.6.0",
+  "description": "Analyse a reference 2D motion video and re-create its timing, structure and easing as an original video in your brand, offline via the clonemotion CLI.",
+  "author": { "name": "CloneMotion contributors" },
+  "homepage": "https://github.com/Balajiig/CloneMotion",
+  "repository": "https://github.com/Balajiig/CloneMotion",
+  "license": "MIT",
+  "keywords": ["video", "motion-design", "gsap", "ffmpeg", "brand", "skill"],
+  "skills": ["./.claude/skills/clone-motion"]
+}

@@ -1,0 +1,23 @@
+{
+  "v": "brand-profile/1",
+  "name": "Pebblewick",
+  "logo": { "path": "logo.svg", "path_on_dark": "logo-light.svg", "min_height_norm": 0.08, "clearspace_ratio": 0.5 },
+  "colors": { "primary": "#c8553d", "secondary": "#f6efe6", "accent": "#f2c14e", "background": "#1e1a2b", "text": "#fbf6ee" },
+  "fonts": {
+    "heading": { "family": "DejaVu Sans", "weights": [700], "fallbacks": ["Arial", "sans-serif"] },
+    "body": { "family": "DejaVu Sans", "weights": [400], "fallbacks": ["Arial", "sans-serif"] },
+    "mono": { "family": "DejaVu Sans Mono", "weights": [400], "fallbacks": ["monospace"] }
+  },
+  "images": [
+    { "path": "images/pebbles.svg", "alt": "stacked river pebbles on a warm gradient", "tags": ["texture"] },
+    { "path": "images/glow.svg", "alt": "soft concentric candle glow", "tags": ["abstract"] }
+  ],
+  "product_images": [{ "path": "products/candle.svg", "alt": "Pebblewick stoneware candle jar", "tags": ["hero"] }],
+  "messaging": {
+    "headline": "Slow light for slow evenings.",
+    "tagline": "Hand-poured soy candles in stoneware jars.",
+    "bullets": ["Cotton wicks, clean burn", "Refill the jar, keep the pebble", "Poured in small batches"]
+  },
+  "cta": { "text": "Find your scent", "url": "https://example.com/pebblewick" },
+  "guidelines": { "do": ["Keep scenes calm and warm"], "dont": ["Stretch the pebble mark", "Use neon colours"] }
+}

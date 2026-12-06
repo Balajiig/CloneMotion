@@ -412,7 +412,13 @@ def human(summary: dict) -> str:
         for k, label in (("matched", "matched"), ("similar", "only similar"), ("differs", "differs"),
                          ("intended", "different on purpose")):
             lines += [f"  {label}: {x}" for x in summary["summary"][k]]
+        if summary.get("video"):
+            lines.append(f"  video {summary['video']['mp4']} ({summary['video']['duration_ms'] / 1000:.1f} s), gif {summary['video']['gif']}")
         return "\n".join(lines)
+    if c == "demo":
+        return "\n".join([f"demo {summary['project']}: {summary['reference']} + {summary['brand']} -> {summary['preview']}"
+                          f" in {summary['total_s']} s"] + [f"  {x['step']}: {x['s']} s" for x in summary["steps"]]
+                         + [f"  next: {n}" for n in summary["next"]])
     if c == "validate-video":
         g = summary["got"]
         lines = [f"{summary['file']}: " + ("valid" if summary["ok"] else "INVALID")

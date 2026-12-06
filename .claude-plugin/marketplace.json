@@ -1,0 +1,14 @@
+{
+  "name": "clonemotion",
+  "owner": {
+    "name": "CloneMotion contributors"
+  },
+  "plugins": [
+    {
+      "name": "clone-motion",
+      "source": "./",
+      "description": "Reference motion video -> motion spec -> original branded MP4 (offline CLI + skill)."
+    }
+  ],
+  "description": "CloneMotion: offline reference-video -> branded-video skill for Claude Code."
+}

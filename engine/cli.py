@@ -1,5 +1,5 @@
 """Python entrypoint: init, analyze, status, inspect, validate, brand, storyboard, voice, generate, render,
-validate-video, compare.
+validate-video, compare, demo.
 
 Contract: --json -> one compact JSON object on stdout, logs on stderr. Exit 0 ok, 1 error, 2 usage, 3 missing dep.
 """
@@ -66,6 +66,9 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("project")
     c.add_argument("--format", help="16x9 | 9x16 | 1x1 (default: storyboard aspect)")
     c.add_argument("--preview", action="store_true", help="compare the preview render instead of the final")
+    c.add_argument("--video", action="store_true", help="also write compare.mp4 + compare.gif (split screen, 1080x1080)")
+    d = add("demo", "example clip + invented brand: analyse -> adapt -> preview render (no voice)")
+    d.add_argument("--project", default="demo", help="project name (default demo)")
     v = add("validate-video", "ffprobe + black/frozen frame checks against the render targets")
     v.add_argument("mp4")
     for k in ("w", "h", "frames"):
@@ -98,7 +101,11 @@ def run(args) -> dict:
         return tts.run(args.project, args.voice, args.script, args.force)
     if args.cmd == "compare":
         from engine import compare
-        return compare.run(args.project, args.format, args.preview, args.force)
+        return compare.run(args.project, args.format, args.preview, args.force, args.video)
+    if args.cmd == "demo":
+        from engine import demo
+        from engine.project import check_name
+        return demo.run(check_name(args.project), args.force)
     if args.cmd == "validate-video":
         from engine import videocheck
         return videocheck.check(args.mp4, {"w": args.w, "h": args.h, "fps": args.fps, "frames": args.frames,

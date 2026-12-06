@@ -5,20 +5,23 @@ description: Analyse a reference 2D motion video (MP4/MOV/WebM/GIF) and re-creat
 
 # clone-motion (router)
 
-Reference video → motion spec (timing, structure, easing, layout ratios) → original branded MP4.
-Claude reasons and orchestrates; `bin/clonemotion` computes and renders (no AI inside it).
-Load **one** workflow file at a time from `workflows/` when its intent is active.
+Reference video → motion spec (timing, structure, easing, layout ratios) → original branded MP4. Claude reasons and
+orchestrates; `bin/clonemotion` computes and renders (no AI inside it).
+Load **one** `workflows/` file at a time. Setup: run from a CloneMotion checkout; if `bin/clonemotion` is not in the
+cwd (installed via `npx skills add` / plugin) use `${CLONEMOTION_HOME:-$CLAUDE_PLUGIN_ROOT}/bin/clonemotion` (plugin:
+`clonemotion` is on PATH) with `CM_PROJECTS=$PWD/projects`; no checkout -> relay the README install steps.
 
 ## Capabilities (current)
-- Cached analysis + reverse-engineering: metadata, contact sheets, Lab palette, scene cuts (±1 frame) and
-  transition types, element tracks with fitted GSAP eases, text regions (no OCR) -> `motion-spec.json`.
+- Cached analysis: contact sheets, Lab palette, scene cuts (±1 frame) + transition types, element tracks with fitted
+  GSAP eases, text regions (no OCR) -> `motion-spec.json`.
 - Brand profile (contrast ≥ 4.5, font fallbacks). Storyboard draft: each reference scene -> one of 9 templates
   (kinetic-typography, logo-reveal, product-showcase, image-reveal, call-to-action, shape-animation,
   floating-elements, icon-animation, zoom-transition) with the reference's timing/eases and brand identity.
   Claude writes copy + narration. Deterministic GSAP scenes (`__cm.seek`) in 16:9 / 9:16 / 1:1.
 - Render: parallel cached parts, stream-copy join, transitions in-page or xfade, preview 480p/15 fps, final
   native/30 fps; `validate-video`. Optional voice (Kokoro, offline) aligned to scenes, -16 LUFS mix, ducked bed.
-- `compare`: reference vs output measured by the same analyzer -> matched / only similar / differs report.
+- `compare`: reference vs output measured by the same analyzer -> matched / only similar / differs report;
+  `--video` adds a 1080x1080 split-screen MP4 + GIF (cut markers, ease insets). `demo`: bundled example, < 2 min.
 
 ## Intent → workflow
 | User intent | Workflow |
@@ -30,7 +33,8 @@ Load **one** workflow file at a time from `workflows/` when its intent is active
 | "build the scenes", "generate the pages" | `workflows/animate.md` |
 | "add a voiceover", "narrate it", "change the voice" | `workflows/voice.md` |
 | "render it", "make the MP4", "preview", "export 9:16", "add music" | `workflows/render.md` |
-| "how close is it to the reference", "QA it", "compare" | `workflows/qa-compare.md` |
+| "how close is it to the reference", "QA it", "compare", "side-by-side video" | `workflows/qa-compare.md` |
+| "show me a demo", "try it", first run with no video | `clonemotion demo` (no workflow needed) |
 | "analyse X, adapt to <brand>, N s, aspect, (voiceover), render final" | **End-to-end** below |
 | broken run / odd output | Error recovery table below |
 
@@ -78,25 +82,24 @@ bin/clonemotion voice <p> [--voice af_heart] [--script FILE]               # opt
 bin/clonemotion generate <p> [--format 16x9|9x16|1x1]                     # scenes/<fmt>/<B>/index.html
 bin/clonemotion render <p> [--preview] [--format F] [--scenes B1,B3] [--music FILE|none] [--silent]
 bin/clonemotion validate-video <mp4>                  # exit 1 on targets/black/stuck/audio/loudness
-bin/clonemotion compare <p> [--format F] [--preview]  # qa/<fmt>/compare.md + compare-N.jpg
+bin/clonemotion compare <p> [--format F] [--preview] [--video]  # compare.md + sheets (+ compare.mp4/.gif)
+bin/clonemotion demo [--project N]                    # examples/ clip + Pebblewick brand -> preview MP4
 ```
-All commands: `--json` → one compact JSON object on stdout, logs on stderr; idempotent; `--force` recomputes.
-Exit codes: 0 ok · 1 error (e.g. file not found, unreadable video) · 2 usage · 3 missing dependency.
+All commands: `--json` → one JSON object on stdout, logs on stderr; idempotent; `--force` recomputes. Exit codes:
+0 ok · 1 error · 2 usage (bad args; names a-z 0-9 _ - ≤64) · 3 missing dependency.
 
 ## Project layout
-`projects/<name>/{input,analysis,brand,storyboard,scenes,audio,render,cache,qa}` + `manifest.json`.
-Analysis outputs: `analysis/scenes.md` (read this), `motion-spec.json`, `scenes.json`, `elements.json`,
-`text.json`, `palette.json`, `meta.json`, `sheets/sheet-NN.jpg`, `frames/<Sn>_<ms>ms.jpg` (rest frames).
+`projects/<name>/{input,analysis,brand,storyboard,scenes,audio,render,cache,qa}` + `manifest.json`. Analysis:
+`scenes.md` (read this), `motion-spec.json`, `scenes.json`, `elements.json`, `text.json`, `palette.json`, `meta.json`,
+`sheets/sheet-NN.jpg`, `frames/<Sn>_<ms>ms.jpg` (rest frames).
 Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer, src inferred),
 `brand/brand.json` (from the user's material) and `storyboard/storyboard.json` (copy + tweaks on the draft).
 
 ## QA checklist (before reporting analysis results)
-- [ ] `status` shows every analysis stage `done` (none `stale`/`missing`).
-- [ ] Scene count and boundaries look plausible on the sheets (cuts land between differing tiles).
+- [ ] `status`: every stage `done`; scene boundaries plausible on the sheets (cuts between differing tiles).
 - [ ] `validate` passes; poor ease fits are reported as inferred, not as facts.
 - [ ] Palette top colours match what the sheets show; fades produce blended in-between colours (expected).
-- [ ] Every claim in the report is labelled measured / inferred / assumed.
-- [ ] Viewed ≤3 images; quoted timestamps from tile labels or `inspect`, not guessed.
+- [ ] Every claim labelled measured / inferred / assumed; ≤3 images viewed; timestamps from tile labels/`inspect`.
 - [ ] Storyboard: `validate` passes; copy is original (brand messaging only); measured beats kept.
 - [ ] Render: preview checked on one contact sheet before the final; `validate-video` ok; warnings reported.
 - [ ] Voice: word-timing src stated; retimed scenes listed. Compare: "similar" never reported as "matched".
@@ -105,13 +108,10 @@ Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer,
 | Symptom | Cause | Action |
 |---|---|---|
 | exit 3, `missing_dep` | ffmpeg/OpenCV/NumPy missing | relay the `fix` line from `--json` output; do not pip/npm install unasked |
-| exit 1, `not_found` | wrong video path or project name | check path; `clonemotion init <name>` for new projects |
-| exit 1, `bad_video` | unreadable/no video stream/no fps | ask for another export (MP4 H.264 preferred) |
-| exit 2, `usage` | bad args or project name | names: a-z 0-9 _ - (≤64) |
+| exit 1, `not_found` / `bad_video` | wrong path or name / unreadable video | check path (`init <name>` for new); ask for an MP4 H.264 export |
 | stage `stale` | input video or analyzer params changed | rerun `analyze` (only stale stages recompute) |
 | wrong scene split / missed element | detector limits (flash, gradient bg, overlap) | report it; never hand-edit generated JSON |
 | `validate` exit 1 | bad annotation enum or corrupted spec | fix annotations.json, rerun `analyze` |
-| `annotation for unknown element` | stale ids after re-analysis | re-read ids via `inspect --scene` |
 | exit 1, `bad_brand` on storyboard | brand.json errors | `brand validate`, fix per `workflows/brand.md` |
 | doctor: `motion build (dist/)` missing | TS not compiled | relay `npm i && npm run build:motion` |
 | exit 1 `render_failed` | a scene page errored | open `scenes/<fmt>/<B>/index.html`, read `__cm.error` |

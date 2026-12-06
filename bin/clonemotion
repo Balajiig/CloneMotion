@@ -25,7 +25,9 @@ commands:
   render <project> [--preview] [--format F] [--scenes B1,B3] [--music FILE|none] [--silent]
                                  cached parallel render, stream-copy join, narration/music mix -> MP4
   validate-video <mp4>           codec/size/fps/duration/frames, black + frozen frames, audio + loudness
-  compare <project> [--format F] [--preview]   reference vs output report (qa/<fmt>/compare.md) + sheets
+  compare <project> [--format F] [--preview] [--video]
+                                 reference vs output report (qa/<fmt>/compare.md) + sheets; --video: split-screen MP4/GIF
+  demo [--project N]             example clip + invented brand: analyse -> adapt -> preview render (< 2 min, no voice)
   fixture                        generate the synthetic reference video (tests/fixtures/make_reference.py)
 USAGE
 }
@@ -39,7 +41,7 @@ need_py() {
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   doctor)  need_py; exec "$PY" "$ROOT/engine/doctor.py" "$@" ;;
-  init|analyze|status|inspect|validate|brand|storyboard|voice|generate|render|validate-video|compare)
+  init|analyze|status|inspect|validate|brand|storyboard|voice|generate|render|validate-video|compare|demo)
            need_py; PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m engine.cli "$cmd" "$@" ;;
   fixture) need_py; exec "$PY" "$ROOT/tests/fixtures/make_reference.py" "$@" ;;
   -h|--help|help) usage; exit 0 ;;
