@@ -3,5 +3,6 @@ opencv-python-headless>=4.8
 numpy>=1.26
 jsonschema>=4.20
 pytest>=8.0
+playwright==1.48.0       # renderer drives Chromium through Python Playwright (pinned: frame determinism)
 # Optional voice (offline Kokoro TTS): python3 -m pip install kokoro-onnx soundfile
 #   models (kokoro-v1.0.onnx, voices-v1.0.bin) in $KOKORO_MODEL_DIR; or point CM_VOICE_PYTHON at a venv that has it

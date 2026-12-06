@@ -112,3 +112,17 @@ def test_compare_video_is_square_short_split_screen(demo):
     again = subprocess.run([CM, "compare", "demo", "--preview", "--video", "--json"], env=demo["env"],
                            capture_output=True, text=True, timeout=900)
     assert json.loads(again.stdout)["video"]["cached"] is True
+
+
+def test_release_files_and_gsap_not_committed():
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
+    if not tracked:
+        pytest.skip("not a git checkout")
+    assert not [f for f in tracked if re.search(r"(^|/)gsap(\.min)?\.js$", f) or f.startswith("engine/vendor/")]
+    for f in ("LICENSE", "THIRD_PARTY_LICENSES.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md",
+              ".github/workflows/ci.yml", ".github/pull_request_template.md", "package-lock.json"):
+        assert (ROOT / f).exists(), f
+    assert "Balajiig" in (ROOT / "LICENSE").read_text() and "MIT License" in (ROOT / "LICENSE").read_text()
+    assert "## Known limitations" in (ROOT / "README.md").read_text()
+    pkg = json.loads((ROOT / "package.json").read_text())
+    assert pkg["license"] == "MIT" and "gsap" in pkg["dependencies"]

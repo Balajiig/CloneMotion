@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        CloneMotion is CLI-only: no web app, server, database or dashboards. Its hard rules (evidence labels,
+        originality, determinism, offline rendering) are in CLAUDE.md. Requests that break them can't be accepted.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The command, flag, template or output you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Fits the project rules
+      options:
+        - label: Runs offline and deterministically (no AI calls inside analysis or rendering)
+          required: true
+        - label: Copies only timing, structure, easing and layout ratios from a reference, never its assets
+          required: true

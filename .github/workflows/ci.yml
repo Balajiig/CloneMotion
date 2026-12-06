@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Linux - Python + Node tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      # Kokoro is optional and not installed here: its tests skip, the voice tests use tests/fake_tts.py.
+      CM_E2E_KOKORO: ""
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: System packages (ffmpeg, fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+
+      - name: Node dependencies
+        run: npm ci
+
+      - name: Vendor GSAP locally and build the motion runtime (tsc type-check)
+        run: |
+          npm run vendor:gsap
+          npm run build:motion
+
+      - name: Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Doctor
+        run: bin/clonemotion doctor
+
+      - name: GSAP must not be committed
+        run: |
+          if git ls-files | grep -E '(^|/)gsap(\.min)?\.js$'; then echo "GSAP is tracked in git"; exit 1; fi
+
+      - name: Tests
+        run: python -m pytest -q -rs

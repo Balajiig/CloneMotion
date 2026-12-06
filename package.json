@@ -19,8 +19,7 @@
     "build:motion": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "gsap": "^3.15.1",
-    "playwright": "1.48.0"
+    "gsap": "^3.15.1"
   },
   "devDependencies": {
     "typescript": "^5.9.3"
