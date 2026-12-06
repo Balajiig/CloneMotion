@@ -13,7 +13,13 @@ With --beats it writes beats.mp4 + beats.truth.json instead: 6 s, 640x360, ONE c
 6 known beats (a still opening, a slide-in, a fade-in, a 3-square stagger, a slide-in, and a one-frame state change
 while that slide is still moving). Truth = first changed frame of each beat (floor(t0 * fps / 1000) + 1).
 
-usage: make_reference.py [--out DIR] [--beats] [--json] [--force]
+With --captions it writes captions.mp4 + captions.truth.json: 10 s, 360x640 (9:16), one light scene with a caption
+pill that swaps its text every 600 ms (sharp swap, then a 133 ms word fade) and 6 beats outside it: a slide-in
+(within 200 ms of a swap), a typewriter line and a drawn line (each frame below the activity threshold), a 4-tile
+stagger (200 ms apart) whose last tile is bigger, an eased-in fade (truth = first frame whose box changes >= 1 level), a
+slide that starts 3 frames after a one-frame blip, and a sparse line diagram that exits while a dot floats. Truth: beat start frames, caption swap frames.
+
+usage: make_reference.py [--out DIR] [--beats | --captions] [--json] [--force]
 Exit codes: 0 ok, 1 error, 2 usage, 3 missing dependency.
 """
 from __future__ import annotations
@@ -87,6 +93,84 @@ BEATS = {
 }
 
 
+CAPTIONS = {
+    "w": 360, "h": 640, "dur_ms": 10000, "bg": "#efe9e1",
+    "pill": {"at": [0.5, 0.78], "size": [200, 44], "t0": 350, "every": 600, "fade_ms": 133,
+             "words": [["make", "this"], ["move", "like"], ["that", "one"], ["every", "time"], ["you", "want"],
+                       ["it", "to"], ["look", "good"], ["and", "fast"]]},
+    "elements": [
+        {"id": "head", "kind": "rect", "size": [220, 40], "color": "#2b2d42",
+         "motion": {"type": "move", "t0": 1010, "dur": 500, "ease": "power2.out", "from": [-0.32, 0.12], "to": [0.4, 0.12]}},
+        {"id": "type", "kind": "type", "text": "quick brown fox", "color": "#3d405b", "at": [0.08, 0.30],
+         "motion": {"type": "type", "t0": 2210, "char_ms": 1000 / 15}},
+        {"id": "line", "kind": "line", "color": "#e07a5f", "from": [0.08, 0.36], "to": [0.85, 0.36], "thick": 3,
+         "motion": {"type": "draw", "t0": 3810, "dur": 600, "ease": "linear"}},
+        *[{"id": f"tile{k + 1}", "kind": "rect", "size": [50, 50] if k < 3 else [130, 100], "color": "#3d5a80",
+           "motion": {"type": "move", "t0": 5010 + 200 * k, "dur": 200, "ease": "power2.out",
+                      "from": [1.2, 0.55], "to": [[0.15, 0.55], [0.32, 0.55], [0.49, 0.55], [0.78, 0.55]][k]}}
+          for k in range(4)],
+        {"id": "fade", "kind": "rect", "size": [60, 60], "color": "#3d405b", "at": [0.8, 0.92],
+         "motion": {"type": "fade", "t0": 6610, "dur": 900, "ease": "power2.in", "from": 0.0, "to": 1.0}},
+        {"id": "blip", "kind": "rect", "size": [16, 16], "color": "#8d99ae", "at": [0.2, 0.92],
+         "motion": {"type": "fade", "t0": 8040, "dur": 1, "ease": "linear", "from": 0.0, "to": 1.0}},
+        {"id": "slab", "kind": "rect", "size": [140, 44], "color": "#81b29a",
+         "motion": {"type": "move", "t0": 8143, "dur": 500, "ease": "power2.out", "from": [1.25, 0.62], "to": [0.7, 0.62]}},
+        {"id": "float", "kind": "float", "size": [30, 30], "color": "#e07a5f", "at": [0.3, 0.66], "amp": [0.15, 0.03],
+         "period_ms": 1600, "t0": 8143},
+        {"id": "diagram", "kind": "diagram", "color": "#2b2d42", "thick": 3,
+         "lines": [[[0.1, 0.40], [0.5, 0.40]], [[0.1, 0.43], [0.5, 0.43]], [[0.1, 0.46], [0.5, 0.46]]],
+         "dots": [[0.6, 0.43], [0.7, 0.43], [0.8, 0.43], [0.9, 0.43]], "r": 9,
+         "motion": {"type": "fade", "t0": 9400, "dur": 100, "ease": "linear", "from": 1.0, "to": 0.0}},
+    ],
+    # beat start events (ms); the stagger is one beat; the blip (8040) is not a beat; a floating dot keeps
+    # activity up from 8143, so the sparse diagram's exit at 9400 has no quiet gap before it
+    "events": [["hold", 0], ["head", 1010], ["type", 2210], ["line", 3810], ["stagger", 5010], ["fade", 6610],
+               ["slab", 8143], ["exit", 9400]],
+}
+
+
+def pill_state(t: float) -> tuple[str, str, float]:
+    """Caption pill at t: (first word, second word, second word opacity). Swaps are instant; the word fades in."""
+    c = CAPTIONS["pill"]
+    k = int((t - c["t0"]) // c["every"]) + 1 if t >= c["t0"] else 0
+    w1, w2 = c["words"][k % len(c["words"])]
+    since = t - (c["t0"] + (k - 1) * c["every"]) if k else t
+    return w1, w2, min(max((since - c["fade_ms"]) / c["fade_ms"], 0.0), 1.0)
+
+
+def make_captions(cv2, np, out: Path) -> dict:
+    """Render the CAPTIONS clip (globals swapped, then restored) and its truth."""
+    g = globals()
+    saved = {k: g[k] for k in ("W", "H", "DUR_MS", "N_FRAMES", "SCENES", "FADE")}
+    sc = {"id": "S1", "t0_ms": 0, "t1_ms": CAPTIONS["dur_ms"], "bg": CAPTIONS["bg"], "in": "none",
+          "elements": [*CAPTIONS["elements"], {"id": "pill", "kind": "pill", "at": CAPTIONS["pill"]["at"]}]}
+    try:
+        g.update(W=CAPTIONS["w"], H=CAPTIONS["h"], DUR_MS=CAPTIONS["dur_ms"], N_FRAMES=FPS * CAPTIONS["dur_ms"] // 1000,
+                 SCENES=[sc], FADE={"t_ms": -1, "t0_ms": -2, "t1_ms": -1})
+        encode(cv2, np, out)
+        n = N_FRAMES
+        fade = next(e for e in CAPTIONS["elements"] if e["id"] == "fade")
+        x, y, w, h = (round(v * d) for v, d in zip(bbox_norm(cv2, np, fade, fade["at"]), (W, H, W, H)))
+        prev, fade_f = None, None
+        for i in range(math.floor(fade["motion"]["t0"] * FPS / 1000), n):
+            box = frame_at(cv2, np, i)[y:y + h, x:x + w].astype(np.int16)
+            if prev is not None and np.abs(box - prev).mean() >= 1.0:
+                fade_f = i
+                break
+            prev = box
+    finally:
+        g.update(saved)
+    starts = {e: 0 if t == 0 else math.floor(t * FPS / 1000) + 1 for e, t in CAPTIONS["events"]}
+    starts["fade"] = fade_f
+    c = CAPTIONS["pill"]
+    swaps = [math.ceil((c["t0"] + k * c["every"]) * FPS / 1000) for k in range(n)
+             if c["t0"] + k * c["every"] < CAPTIONS["dur_ms"]]
+    return {"gen": GEN_VERSION, "w": CAPTIONS["w"], "h": CAPTIONS["h"], "fps": FPS, "frames": n, "scenes": 1,
+            "band": [c["at"][1] - c["size"][1] / 2 / CAPTIONS["h"], c["at"][1] + c["size"][1] / 2 / CAPTIONS["h"]],
+            "beats": [{"what": e, "t0_ms": t, "start_f": starts[e]} for e, t in CAPTIONS["events"]],
+            "swaps": swaps, "blip_f": math.floor(8040 * FPS / 1000) + 1}
+
+
 def make_beats(cv2, np, out: Path) -> dict:
     """Render the BEATS clip with this module's drawing code (globals swapped, then restored)."""
     g = globals()
@@ -109,6 +193,8 @@ def ease(name: str, p: float) -> float:
     p = min(max(p, 0.0), 1.0)
     if name == "linear":
         return p
+    if name == "power2.in":
+        return p ** 3
     if name == "power2.out":
         return 1 - (1 - p) ** 3
     if name == "power2.inOut":
@@ -170,8 +256,44 @@ def draw_scene(cv2, np, sc: dict, t: float):
         if alpha <= 0:
             continue
         layer = img.copy() if alpha < 1 else img
-        col = bgr(el["color"])
-        if el["kind"] == "circle":
+        col = bgr(el.get("color", "#000000"))
+        if el["kind"] == "pill":
+            w1, w2, a2 = pill_state(t)
+            pw, ph = CAPTIONS["pill"]["size"]
+            cv2.rectangle(layer, (round(px - pw / 2), round(py - ph / 2)), (round(px + pw / 2), round(py + ph / 2)),
+                          (255, 255, 255), -1)
+            (tw1, th1), _ = cv2.getTextSize(w1 + " ", cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
+            (tw2, _), _ = cv2.getTextSize(w2, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
+            x0, yb = round(px - (tw1 + tw2) / 2), round(py + th1 / 2)
+            cv2.putText(layer, w1, (x0, yb), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (40, 40, 40), 2, cv2.LINE_AA)
+            if a2 > 0:
+                word = layer.copy()
+                cv2.putText(word, w2, (x0 + tw1, yb), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (60, 60, 200), 2, cv2.LINE_AA)
+                layer[:] = np.rint(layer * (1 - a2) + word * a2).astype(np.uint8)
+        elif el["kind"] == "type":
+            m = el["motion"]
+            k = 0 if t < m["t0"] else min(len(el["text"]), int((t - m["t0"]) // m["char_ms"]) + 1)
+            if k:
+                cv2.putText(layer, el["text"][:k], (round(px), round(py)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1,
+                            cv2.LINE_AA)
+        elif el["kind"] == "float":
+            if t >= el["t0"]:
+                ph = 2 * math.pi * (t - el["t0"]) / el["period_ms"]       # an orbit: never stands still
+                fx, fy = px + el["amp"][0] * W * math.cos(ph), py + el["amp"][1] * H * math.sin(ph)
+                cv2.circle(layer, (round(fx), round(fy)), el["size"][0] // 2, col, -1, cv2.LINE_AA)
+        elif el["kind"] == "diagram":
+            for (x0, y0), (x1, y1) in el["lines"]:
+                cv2.line(layer, (round(x0 * W), round(y0 * H)), (round(x1 * W), round(y1 * H)), col, el["thick"],
+                         cv2.LINE_AA)
+            for x0, y0 in el["dots"]:
+                cv2.circle(layer, (round(x0 * W), round(y0 * H)), el["r"], col, -1, cv2.LINE_AA)
+        elif el["kind"] == "line":
+            k = progress(el["motion"], t)
+            if k > 0:
+                (x0, y0), (x1, y1) = el["from"], el["to"]
+                cv2.line(layer, (round(x0 * W), round(y0 * H)), (round((x0 + (x1 - x0) * k) * W), round((y0 + (y1 - y0) * k) * H)),
+                         col, el["thick"], cv2.LINE_AA)
+        elif el["kind"] == "circle":
             cv2.circle(layer, (round(px), round(py)), el["size"][0] // 2, col, -1, cv2.LINE_AA)
         elif el["kind"] == "rect":
             w, h = el["size"]
@@ -267,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="machine summary on stdout")
     ap.add_argument("--force", action="store_true", help="regenerate even if cached")
     ap.add_argument("--beats", action="store_true", help="write the one-scene beats clip (beats.mp4 + truth)")
+    ap.add_argument("--captions", action="store_true", help="write the caption-pill clip (captions.mp4 + truth)")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -291,14 +414,15 @@ def main(argv: list[str] | None = None) -> int:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    if args.beats:
-        video, truth_path = out / "beats.mp4", out / "beats.truth.json"
-        key = hashlib.sha1(json.dumps([GEN_VERSION, FPS, BEATS], sort_keys=True).encode()).hexdigest()
+    if args.beats or args.captions:
+        name, table, make = ("beats", BEATS, make_beats) if args.beats else ("captions", CAPTIONS, make_captions)
+        video, truth_path = out / f"{name}.mp4", out / f"{name}.truth.json"
+        key = hashlib.sha1(json.dumps([GEN_VERSION, FPS, table], sort_keys=True).encode()).hexdigest()
         if not args.force and video.exists() and truth_path.exists():
             t = json.loads(truth_path.read_text())
             if t.get("key") == key and t.get("sha1") == sha1_file(video):
                 return done({"ok": True, "cached": True, "video": str(video), "truth": str(truth_path)}, 0)
-        t = make_beats(cv2, np, video)
+        t = make(cv2, np, video)
         truth_path.write_text(json.dumps({"key": key, "sha1": sha1_file(video), **t}, separators=(",", ":")))
         return done({"ok": True, "cached": False, "video": str(video), "truth": str(truth_path)}, 0)
     video, truth_path = out / "reference.mp4", out / "reference.truth.json"

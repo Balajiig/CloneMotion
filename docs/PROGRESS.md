@@ -407,6 +407,49 @@ Result
 
 Status: done.
 
+## M7.1 - Beat detection fix round (before M8)
+
+Trigger: read-only check of M7 on the real reference (35 beats vs 17 by hand; slow typing/line draws lost as minor
+changes; caption pill set 13 of 35 beat starts; one stagger split; a one-frame blip started a beat 3 frames early).
+Scope: engine/analyzer/beats.py, its fixture + tests (beats-stage params in pipeline.py only). No other stage
+changes. Developed against synthetic ground truth only; the real video is checked once, read-only, for the report.
+
+Plan
+1. Signal on a cell grid (48 rows x 8 cols of mean |frame - previous|) so any row band can be masked.
+2. Caption band: row bins whose activity is a repeating sharp, localised swap (>= 4 events, band <= 20% of H, no
+   OCR). Beat detection runs on activity outside the band; swaps go to `caption_events` [frame, t_ms, band act];
+   a beat within 200 ms of a swap gets `caption_aligned: true`.
+3. Continuous rule: per-cell noise thresholds; chains of low-level activity in a consistent (adjacent-cell) region,
+   >= 8 frames, >= 50% filled, not decaying (not an ease-out tail) -> kind `continuous` (typing, line draws).
+4. Stagger: no activity-jump split when the run already had >= 2 landing rises in the last 12 frames.
+5. Onset hysteresis: a run's start is its first sustained frame (2 frames over threshold, or one >= e_min), walked
+   back while activity stays above the pre-beat baseline + margin (eased-in fades early, one-frame blips ignored).
+6. Transitions: per scene `transition` {t0, mid, t1} in ms and frames; the transition beat ends at t1 and the first
+   activity after it starts a content beat. beats.md header: beat start = first frame of change, scene cut =
+   transition mid; absolute video path + project dir. Curve moves to analysis/activity.json; beats.json < 15 KB.
+7. Fixture `make_reference.py --captions`: 360x640, 10 s, caption pill swapping every 600 ms with word fades, plus
+   slide (caption-aligned), typewriter line, drawn line, 4-tile stagger with a bigger last tile, eased-in fade,
+   one-frame blip 3 frames before a slide; truth frames for beats and swaps. Tests: +-1 frame, captions not beats,
+   determinism, cache hit. No sub-beat grouping in the detector (meaning belongs in annotations.json).
+
+Result
+- Fixture (`--captions`): all 8 beats exact vs truth [0, 31, 67, 115, 151, 203, 245, 283]; kinds hold, motion,
+  continuous (typing), continuous (line draw), motion (stagger, one beat), motion (eased fade, not late), motion
+  (slide; the f242 blip does not start it), change; 17/17 swaps within 1 frame; band 0.75-0.81; beats.json < 15 KB.
+- Extra rules found necessary on fixtures: spike must beat both neighbours 2x (staggered landings are not spikes);
+  stagger needs sustained landings (codec frame alternation is not one); ambient rise splits a new beat out of a
+  low-level float; gradual transition beats end at transition t1 and the next activity starts a content beat.
+- Real reference (read-only, not tuned on): 47 beats (was 35), threshold 0.25 (was 0.728: the caption band
+  dominated the noise estimate), band 0.73-0.81 with 69 caption events, 0 caption-driven starts (27/47 have a
+  swap within 200 ms), beats.json 12.0 KB, 39.6 s compute, cached rerun 0.1 s, forced rerun hash-identical.
+  Slow events: typing f256-313 -> S1.B7/B8 continuous; strike-through f484-511 -> S1.B14 (merged with the pill
+  move); chart line f846-912 -> S3.B8 continuous; "posted" f1562-1606 is still not a beat (a one-frame swap of
+  0.78, below e_min). S2 f555 split gone but f584 change merged into S2.B2; old S3.B9 split gone. S4.B2 still
+  f1151-1227 (split at f1212 not recovered).
+- Note: analyzer cache keys cover params, not code; after code-only edits run `beats --force`.
+
+Status: done.
+
 ## Next
 M8: property rows, measured transitions, patterns, captions. M9: verify loop + fidelity levels.
 Earlier candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic
