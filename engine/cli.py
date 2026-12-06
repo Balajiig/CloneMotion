@@ -1,4 +1,5 @@
-"""Python entrypoint: init, analyze, status, inspect, validate, brand, storyboard, generate, render, validate-video.
+"""Python entrypoint: init, analyze, status, inspect, validate, brand, storyboard, voice, generate, render,
+validate-video, compare.
 
 Contract: --json -> one compact JSON object on stdout, logs on stderr. Exit 0 ok, 1 error, 2 usage, 3 missing dep.
 """
@@ -55,6 +56,16 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--format", help="16x9 | 9x16 | 1x1 (default: storyboard aspect)")
     r.add_argument("--preview", action="store_true", help="480p, 15 fps, JPEG frames")
     r.add_argument("--scenes", help="only these clips, e.g. B1,B3 or S1,S3 (reference ids)")
+    r.add_argument("--music", help="background track to keep in audio/ (ducked under narration); 'none' removes it")
+    r.add_argument("--silent", action="store_true", help="no audio stream even if narration/music exist")
+    vo = add("voice", "narration -> audio/voice/<B>.wav (Kokoro, offline) + timings; aligns scene durations")
+    vo.add_argument("project")
+    vo.add_argument("--voice", help="Kokoro voice id for every segment (default af_heart)")
+    vo.add_argument("--script", help="narration file: JSON {\"B1\": \"...\"} or lines 'B1: text' (written to storyboard)")
+    c = add("compare", "reference vs output: timing, palette, transitions, easing -> qa/compare.md + side-by-side sheet")
+    c.add_argument("project")
+    c.add_argument("--format", help="16x9 | 9x16 | 1x1 (default: storyboard aspect)")
+    c.add_argument("--preview", action="store_true", help="compare the preview render instead of the final")
     v = add("validate-video", "ffprobe + black/frozen frame checks against the render targets")
     v.add_argument("mp4")
     for k in ("w", "h", "frames"):
@@ -81,7 +92,13 @@ def run(args) -> dict:
         return compose.generate(args.project, args.format, args.force)
     if args.cmd == "render":
         from engine import render
-        return render.render(args.project, args.preview, args.format, args.scenes, args.force)
+        return render.render(args.project, args.preview, args.format, args.scenes, args.force, args.music, args.silent)
+    if args.cmd == "voice":
+        from engine.voice import tts
+        return tts.run(args.project, args.voice, args.script, args.force)
+    if args.cmd == "compare":
+        from engine import compare
+        return compare.run(args.project, args.format, args.preview, args.force)
     if args.cmd == "validate-video":
         from engine import videocheck
         return videocheck.check(args.mp4, {"w": args.w, "h": args.h, "fps": args.fps, "frames": args.frames,

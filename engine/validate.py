@@ -102,9 +102,18 @@ def storyboard_semantic(sb: dict, brand: dict | None, bdir: Path | None, spec: d
         for k, b in (prm.get("beats") or {}).items():
             if isinstance(b, dict) and b.get("t_ms", 0) + b.get("dur_ms", 0) > sc.get("duration_ms", 0):
                 out.append({"path": f"{p}/params/beats/{k}", "msg": f"ends after the scene ({sc.get('duration_ms')} ms)"})
+        narr = (sc.get("narration") or {}).get("text", "")
+        if narr and any(r and r in _norm(narr) for r in ref_text if len(r) >= 4):
+            out.append({"path": f"{p}/narration/text", "msg": "contains reference text (originality rule)"})
         col = prm.get("colors") or {}
         if HEX.match(str(col.get("text"))) and HEX.match(str(col.get("bg"))) and contrast(col["text"], col["bg"]) < MIN_CONTRAST:
             out.append({"path": f"{p}/params/colors", "msg": f"text/bg contrast {contrast(col['text'], col['bg'])} < {MIN_CONTRAST}"})
+        on = meta.get("text_on")                       # copy drawn on another colour (e.g. a primary panel)
+        if on and all(HEX.match(str(col.get(k))) for k in ("text", "bg", on)):
+            best = max(contrast(col["text"], col[on]), contrast(col["bg"], col[on]))
+            if best < MIN_CONTRAST:
+                out.append({"path": f"{p}/params/colors/{on}", "msg": f"{meta['id']} sets copy on {on}: best contrast "
+                            f"{best} < {MIN_CONTRAST} (pick a darker/lighter brand colour for {on})"})
         if brand:
             allowed = {c.lower() for c in brand["colors"].values()}
             for k, c in col.items():

@@ -12,7 +12,7 @@ def test_doctor_json_contract():
     s = json.loads(p.stdout)
     assert s["cmd"] == "doctor" and s["ok"] == (p.returncode == 0)
     names = {c["name"] for c in s["checks"]}
-    assert {"node", "python3", "ffmpeg", "ffprobe", "chromium (launch)", "gsap (vendored)"} <= names
+    assert {"node", "python3", "ffmpeg", "ffprobe", "chromium (launch)", "gsap", "playwright (python)", "kokoro (voice)"} <= names
     for c in s["checks"]:
         if c["status"] == "missing":
             assert c["fix"], f"{c['name']} missing without an install command"

@@ -1,0 +1,25 @@
+.sa { position: absolute; inset: 0; }
+.sa-shapes { position: absolute; left: 52cqw; right: 5cqw; top: 10cqh; bottom: 10cqh; }
+.sa-shape { position: absolute; display: block; }
+.sa-circle { left: 8%; top: 10%; width: 36cqmin; height: 36cqmin; border-radius: 50%; background: var(--cm-primary); }
+.sa-bar { left: 38%; top: 66%; width: 40cqmin; height: 9cqmin; border-radius: 999px; background: var(--cm-accent); }
+.sa-tri { left: 62%; top: 8%; width: 22cqmin; height: 20cqmin; background: var(--cm-text);
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%); }
+.sa-dot { left: 4%; top: 74%; width: 9cqmin; height: 9cqmin; border-radius: 50%; background: var(--cm-accent); }
+.sa-ring { position: absolute; left: calc(8% - 5cqmin); top: calc(10% - 5cqmin); width: 46cqmin; height: 46cqmin;
+  overflow: visible; }
+.sa-ring circle { fill: none; stroke: var(--cm-accent); stroke-width: 1.5; stroke-dasharray: 100 110; }
+.sa-copy { position: absolute; left: 7cqw; width: 42cqw; top: 10cqh; bottom: 10cqh; display: flex;
+  flex-direction: column; justify-content: safe center; text-align: left; }
+.sa-headline { font-size: calc(8cqmin * var(--cm-fit, 1)); }
+.sa-sub { margin-top: 3cqmin; font-size: calc(4cqmin * var(--cm-fit, 1)); line-height: 1.3; opacity: 0.92; }
+.cm-stage:is([data-aspect="9:16"], [data-aspect="1:1"]) .sa-shapes { left: 10cqw; right: 10cqw; top: 6cqh; bottom: 52cqh; }
+.cm-stage:is([data-aspect="9:16"], [data-aspect="1:1"]) .sa-copy { left: 8cqw; width: 84cqw; top: 52cqh; bottom: 6cqh;
+  text-align: center; }
+.cm-stage[data-aspect="9:16"] .sa-headline { font-size: calc(11cqmin * var(--cm-fit, 1)); }
+.cm-stage[data-aspect="9:16"] .sa-sub { font-size: calc(5cqmin * var(--cm-fit, 1)); }
+.cm-stage[data-aspect="1:1"] .sa-circle { width: 28cqmin; height: 28cqmin; }
+.cm-stage[data-aspect="1:1"] .sa-ring { width: 38cqmin; height: 38cqmin; }
+.cm-stage[data-aspect="1:1"] .sa-bar { width: 32cqmin; height: 7cqmin; }
+.cm-stage[data-aspect="1:1"] .sa-tri { width: 16cqmin; height: 15cqmin; }
+.cm-stage[data-aspect="1:1"] .sa-headline { font-size: calc(7cqmin * var(--cm-fit, 1)); }

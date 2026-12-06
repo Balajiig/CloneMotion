@@ -1,0 +1,10 @@
+.zt { position: absolute; inset: 0; overflow: hidden; }
+.zt-ring, .zt-portal { position: absolute; left: 50%; top: 50%; border-radius: 50%; }
+.zt-ring { width: 24cqmin; height: 24cqmin; margin: -12cqmin 0 0 -12cqmin; border: 1.2cqmin solid var(--cm-accent); }
+.zt-portal { width: 10cqmin; height: 10cqmin; margin: -5cqmin 0 0 -5cqmin; background: var(--cm-primary); }
+.zt-copy { position: absolute; left: 10cqw; right: 10cqw; top: 12cqh; bottom: 12cqh; display: flex; flex-direction: column;
+  align-items: center; justify-content: safe center; text-align: center; color: var(--cm-on-primary); }
+.zt-headline { font-size: calc(9cqmin * var(--cm-fit, 1)); color: var(--cm-on-primary); }
+.zt-sub { margin-top: 3cqmin; font-size: calc(4.2cqmin * var(--cm-fit, 1)); line-height: 1.3; }
+.cm-stage[data-aspect="9:16"] .zt-headline { font-size: calc(12cqmin * var(--cm-fit, 1)); }
+.cm-stage[data-aspect="9:16"] .zt-sub { font-size: calc(5.4cqmin * var(--cm-fit, 1)); }

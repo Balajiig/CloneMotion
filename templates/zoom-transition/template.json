@@ -1,0 +1,9 @@
+{"id": "zoom-transition", "version": "1", "title": "Accent ring zooms past the camera while a primary portal grows to fill the frame; copy zooms in on it",
+ "copy": {"headline": {"max": 60, "required": true}, "sub": {"max": 90}},
+ "assets": {},
+ "text_on": "primary",
+ "beats": {
+  "ring": {"type": "scale", "t": 0.0, "dur": 0.4, "ease": "power2.in", "dir": "out"},
+  "portal": {"from": "mover", "type": "scale", "t": 0.06, "dur": 0.42, "ease": "power3.inOut", "dir": "in"},
+  "headline": {"from": "text", "type": "scale", "t": 0.36, "dur": 0.3, "ease": "power3.out", "dir": "out"},
+  "sub": {"type": "fade", "t": 0.56, "dur": 0.2, "ease": "power2.out"}}}

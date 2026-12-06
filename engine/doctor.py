@@ -79,16 +79,6 @@ def check_python():
     return row("python3", True, ver)
 
 
-NODE_PW_PROBE = r"""
-const { chromium } = require('playwright');
-const v = require('playwright/package.json').version;
-(async () => {
-  const b = await chromium.launch({ args: ['--disable-gpu'] });
-  console.log(JSON.stringify({ pw: v, chromium: b.version() }));
-  await b.close();
-})().catch(e => { console.log(JSON.stringify({ pw: v, err: String(e).split('\n')[0] })); process.exit(1); });
-"""
-
 PY_PW_PROBE = r"""
 import json
 from playwright.sync_api import sync_playwright
@@ -101,30 +91,17 @@ with sync_playwright() as p:
 
 
 def check_playwright():
-    """Node Playwright drives the renderer (required). Python Playwright is only a diagnostic fallback."""
-    rows = []
-    has_node_pw = (ROOT / "node_modules" / "playwright" / "package.json").exists()
-    if has_node_pw and shutil.which("node"):
-        code, out = run(["node", "-e", NODE_PW_PROBE], timeout=90, cwd=ROOT)
-        info = _last_json(out)
-        if code == 0 and info.get("chromium"):
-            rows.append(row("node:playwright", True, info["pw"]))
-            rows.append(row("chromium (launch)", True, info["chromium"], note="via node"))
-            return rows
-        rows.append(row("node:playwright", True, info.get("pw", "")))
-        rows.append(row("chromium (launch)", False, fix="npx playwright install chromium",
-                        note=(info.get("err") or out)[:80]))
-        return rows
-    rows.append(row("node:playwright", False, fix="npm i"))
-    # still tell the user whether a Chromium build launches on this box
+    """The renderer (engine/render.py) drives Chromium through Python Playwright: both are required."""
     code, out = run([sys.executable, "-c", PY_PW_PROBE], timeout=90)
     info = _last_json(out)
     if code == 0 and info.get("chromium"):
-        rows.append(row("chromium (launch)", True, info["chromium"], note=f"via python playwright {info['pw']}"))
-    else:
-        rows.append(row("chromium (launch)", False, fix="npm i && npx playwright install chromium",
-                        note=out[-80:] if out else "no playwright"))
-    return rows
+        return [row("playwright (python)", True, info["pw"]), row("chromium (launch)", True, info["chromium"])]
+    if "No module named" in out:
+        return [row("playwright (python)", False, fix=f"{PIP} playwright && {Path(sys.executable).name} -m playwright install chromium"),
+                row("chromium (launch)", False, fix="installed with playwright")]
+    return [row("playwright (python)", True, info.get("pw", "")),
+            row("chromium (launch)", False, fix=f"{Path(sys.executable).name} -m playwright install chromium",
+                note=out[-80:])]
 
 
 def _last_json(out: str) -> dict:
@@ -139,39 +116,46 @@ def _last_json(out: str) -> dict:
 
 
 def check_gsap():
-    if GSAP.exists():
-        head = GSAP.read_text(errors="ignore")[:400]
-        m = re.search(r"GSAP (\d+\.\d+\.\d+)", head)
-        return row("gsap (vendored)", True, m.group(1) if m else "?")
+    sys.path.insert(0, str(ROOT))
+    from engine.motion_build import gsap_path
+    p = gsap_path()
+    if p:
+        m = re.search(r"GSAP (\d+\.\d+\.\d+)", p.read_text(errors="ignore")[:400])
+        return row("gsap", True, m.group(1) if m else "?", note="" if p == GSAP else f"CM_GSAP={p}")
     in_nm = (ROOT / "node_modules" / "gsap" / "dist" / "gsap.min.js").exists()
     fix = "npm run vendor:gsap" if in_nm else "npm i && npm run vendor:gsap"
-    return row("gsap (vendored)", False, fix=fix, note="engine/vendor/gsap.min.js absent")
+    return row("gsap", False, fix=fix, note="engine/vendor/gsap.min.js absent (or set CM_GSAP)")
 
 
 def check_motion_build():
-    """TypeScript compiler + compiled scene runtime (dist/ is generated, not committed)."""
-    tsc = (ROOT / "node_modules" / ".bin" / "tsc").exists()
-    rows = [row("typescript (tsc)", tsc, fix="npm i")]
-    srcs = [*(ROOT / "engine" / "motion" / "src").glob("*.ts"), *(ROOT / "templates").glob("*/template.ts")]
-    outs = [ROOT / "dist" / f.relative_to(ROOT).with_suffix(".js") for f in srcs if not f.name.endswith(".d.ts")]
-    fresh = bool(outs) and all(o.exists() and o.stat().st_mtime >= s.stat().st_mtime for o, s in
-                               zip(outs, [f for f in srcs if not f.name.endswith(".d.ts")]))
-    rows.append(row("motion build (dist/)", fresh, fix="npm run build:motion" if tsc else "npm i && npm run build:motion",
-                    note="" if fresh else "dist/ missing or older than engine/motion, templates"))
+    """TypeScript compiler + compiled scene runtime (dist/ is generated, not committed; generate rebuilds it)."""
+    sys.path.insert(0, str(ROOT))
+    from engine import motion_build as mb
+    tsc = mb.tsc_cmd()
+    rows = [row("typescript (tsc)", bool(tsc), " ".join(tsc)[-60:] if tsc else "", fix="" if tsc else "npm i")]
+    fresh = not mb.stale()
+    rows.append(row("motion build (dist/)", fresh or bool(tsc),
+                    note="up to date" if fresh else "stale; rebuilt automatically by generate/render",
+                    fix="" if (fresh or tsc) else "npm i && npm run build:motion"))
     return rows
 
 
 def check_kokoro():
-    r = check_py_module("kokoro_onnx", "kokoro-onnx", required=False, fix_pkg="kokoro-onnx soundfile")
-    r["name"] = "kokoro (voice)"
-    if r["status"] != "ok":
-        r["note"] = "voice optional; videos render silent"
+    """Voice is optional. Same rules as `clonemotion voice`: CM_TTS_CMD, or kokoro-onnx importable in
+    CM_VOICE_PYTHON (default this python) plus the model files in KOKORO_MODEL_DIR."""
+    sys.path.insert(0, str(ROOT))
+    from engine.voice import tts
+    r = row("kokoro (voice)", True, required=False)
+    if os.environ.get("CM_TTS_CMD"):
+        r["version"], r["note"] = "CM_TTS_CMD", os.environ["CM_TTS_CMD"][:60]
         return r
-    d = Path(os.environ.get("CM_KOKORO_DIR", Path.home() / ".cache" / "clonemotion" / "kokoro")).expanduser()
-    missing = [f for f in KOKORO_FILES if not (d / f).exists()]
-    if missing:
-        r.update(status="optional-missing", note=f"model files missing in {d}",
-                 fix=f"download {', '.join(KOKORO_FILES)} into {d} or set CM_KOKORO_DIR")
+    code, out = run([tts.voice_python(), "-c", "import kokoro_onnx, importlib.metadata as m; print(m.version('kokoro-onnx'))"])
+    missing = tts.missing_models()
+    if code != 0 or missing:
+        r.update(status="optional-missing", note="voice optional; videos render silent",
+                 fix=tts.setup_steps(package=code != 0, models=bool(missing)))
+        return r
+    r["version"] = first_version(out) + f" ({Path(tts.voice_python()).name}, {tts.model_dir()})"
     return r
 
 

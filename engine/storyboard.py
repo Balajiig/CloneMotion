@@ -56,6 +56,16 @@ def pick_template(scene: dict, i: int, n: int) -> tuple[str, str]:
         if role in roles:
             return tpl, f"reference has a {role} element"
     m = mover(scene)
+    shapes = [e for e in scene["elements"] if "text" not in e]
+    if scene["transition_in"]["type"]["v"] == "zoom" or (m and m["entry"]["type"]["v"] == "scale" and _area(m) >= 0.1):
+        return "zoom-transition", "reference zooms (zoom transition or a large scale-in)"
+    small = sorted(_area(e) for e in shapes if _area(e) < 0.02)
+    if len(small) >= 3 and small[-1] <= 2.5 * small[0] and text_element(scene):
+        return "icon-animation", f"{len(small)} similar small elements beside text (icon row)"
+    if len(shapes) >= 3:
+        return "floating-elements", f"{len(shapes)} decorative elements around the copy"
+    if m and m["role"]["v"] == "shape" and m["entry"]["type"]["v"] in ("pop", "scale", "draw"):
+        return "shape-animation", f"shape {m['id']} {m['entry']['type']['v']}s in"
     if m:
         w, h = m["bbox_norm"]["v"][2:]
         horiz = m["entry"]["dir"]["v"] in ("left", "right")
@@ -145,6 +155,9 @@ def copy_for(tpl: str, meta: dict, brand: dict, pool: CopyPool) -> dict:
         c = {"headline": brand["messaging"]["tagline"], "cta": brand["cta"]["text"]}
     elif tpl == "logo-reveal":
         c = {"tagline": brand["messaging"]["tagline"]}
+    elif tpl == "icon-animation":
+        bullets = (pool.bullets or [pool.next()])[:3]
+        c = {"headline": pool.next(tuple(bullets)), **{f"i{k + 1}": b for k, b in enumerate(bullets)}}
     elif tpl == "product-showcase":
         bullets = pool.bullets[:3]
         c = {"headline": pool.next(tuple(bullets)), **{f"b{k + 1}": b for k, b in enumerate(bullets)}}
@@ -153,6 +166,33 @@ def copy_for(tpl: str, meta: dict, brand: dict, pool: CopyPool) -> dict:
         if "sub" in slots:
             c["sub"] = pool.next((c["headline"],))
     return {k: _fit(v, slots[k]["max"]) for k, v in c.items() if k in slots}
+
+
+ICON_WORDS = (("clock", r"hour|day|time|minute|week|fresh|morning|today"), ("leaf", r"natur|organic|plant|farm|green|leaf|fruit"),
+              ("drop", r"water|juice|drink|liquid|pour|press"), ("bolt", r"fast|quick|power|energy|instant"),
+              ("box", r"box|ship|deliver|crate|pack|bottle|refill"), ("heart", r"love|care|health|kind"),
+              ("star", r"best|award|top|quality|premium"), ("arrow", r"next|grow|go|move|up"))
+
+
+def icons_for(copy: dict) -> list[str]:
+    """One built-in icon per label, by keyword (first match not used yet), else check/spark/star."""
+    out = []
+    for k in ("i1", "i2", "i3"):
+        if not copy.get(k):
+            continue
+        hit = next((n for n, rx in ICON_WORDS if n not in out and re.search(rx, copy[k].lower())), None)
+        out.append(hit or next(n for n in ("check", "spark", "star", "arrow") if n not in out))
+    return out
+
+
+def narration_for(copy: dict) -> str:
+    """Default narration line from the scene copy (Claude rewrites it in storyboard.json)."""
+    parts = []
+    for v in copy.values():
+        v = v.strip()
+        if v and v not in parts:
+            parts.append(v if re.search(r"[.!?]$", v) else v + ".")
+    return _fit(" ".join(parts), 400)
 
 
 # draft -------------------------------------------------------------------------------------------------------
@@ -196,8 +236,11 @@ def draft(name: str, spec: dict, brand: dict, aspect: str) -> tuple[dict, dict]:
             bb = te["bbox_norm"]["v"]
             params["layout"] = {"align": te["text"]["align"]["v"] if te["text"]["align"]["v"] in ("left", "center", "right")
                                 else "center", "y": round(min(0.9, max(0.1, bb[1] + bb[3] / 2)), 3)}
+        copy = copy_for(tpl, meta, brand, pool)
+        if tpl == "icon-animation":
+            params["icons"] = icons_for(copy)
         scenes.append({"id": f"B{i + 1}", "ref_scene": sc["id"], "template": tpl, "params": params,
-                       "copy": copy_for(tpl, meta, brand, pool), "duration_ms": dur})
+                       "copy": copy, "duration_ms": dur, "narration": {"text": narration_for(copy)}})
         mapping["scenes"].append({"id": f"B{i + 1}", "ref": sc["id"], "template": tpl, "why": why,
                                   "ref_bg": col["ref_bg"], "bg": col["bg"], "contrast": col["contrast"]})
     sb = {"v": "storyboard/1", "project": name, "aspect": aspect, "fps": 30, "scenes": scenes}
@@ -205,7 +248,8 @@ def draft(name: str, spec: dict, brand: dict, aspect: str) -> tuple[dict, dict]:
 
 
 def draft_md(sb: dict, mapping: dict) -> str:
-    lines = [f"# Storyboard draft ({sb['aspect']}, {sum(s['duration_ms'] for s in sb['scenes']) / 1000:g} s)", "",
+    from engine.compose import plan
+    lines = [f"# Storyboard draft ({sb['aspect']}, {plan(sb, 30)['duration_ms'] / 1000:g} s composed)", "",
              "| id | ref | template | dur | beats (t+dur ease dir, src) | colours bg/text | copy |", "|---|---|---|---|---|---|---|"]
     for s, m in zip(sb["scenes"], mapping["scenes"]):
         bt = "<br>".join(f"{k}: {b['type']} {b['t_ms']}+{b['dur_ms']} {b['ease']}"
@@ -261,6 +305,7 @@ def run(name: str, aspect: str = "16:9", force: bool = False, duration_ms: int |
     sb, mapping = draft(name, read_json(spath), brand, aspect)
     if duration_ms:
         sb = retime(sb, duration_ms)
+        sb["target_ms"] = int(duration_ms)
     sdir = pdir / "storyboard"
     text = json.dumps(sb, indent=1, ensure_ascii=False) + "\n"
     old = (sdir / "draft.json").read_text() if (sdir / "draft.json").exists() else None

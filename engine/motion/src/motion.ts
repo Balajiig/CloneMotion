@@ -100,6 +100,18 @@ export function pulse(tl: Tl, el: El, t: number, end: number, period = 0.9, scal
   }
 }
 
+/** Finite float on y from `t` until `end` (seconds): 0 -> +amp, then alternating half swings between +amp and
+ *  -amp (sine.inOut). Each swing is a separate fromTo, so seek(t) lands on the same pose from any direction. */
+export function drift(tl: Tl, el: Element, t: number, end: number, amp: number, period: number): void {
+  const half = period / 2;
+  if (t + half / 2 > end) return;
+  tl.fromTo(el, { y: 0 }, { y: amp, duration: half / 2, ease: 'sine.out', immediateRender: false }, t);
+  let s = t + half / 2;
+  for (let sign = -1; s + half <= end; s += half, sign = -sign) {
+    tl.fromTo(el, { y: -sign * amp }, { y: sign * amp, duration: half, ease: 'sine.inOut', immediateRender: false }, s);
+  }
+}
+
 /** Incoming-scene transition over the previous scene's layer (rendered inside the incoming scene's clip).
  *  `dir` is the motion direction of the incoming content (none -> left). The under layer hides at the end. */
 export function transitionIn(tl: Tl, main: HTMLElement, under: HTMLElement,

@@ -8,6 +8,7 @@ If the next transition is drawn in-page, the page also mounts the previous scene
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import json
 import re
@@ -53,13 +54,20 @@ def bundle(templates: list[str]) -> str:
     return out
 
 
-def _font_urls(brand: dict, bdir: Path) -> dict:
+@functools.lru_cache(maxsize=32)
+def _data_url(path: str, mtime_ns: int, size: int) -> str:
+    """Font file -> data: URL, memoised per (path, mtime, size): every page of a render reuses one encoding."""
     mime = {".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf"}
+    p = Path(path)
+    return f"data:{mime.get(p.suffix, 'application/octet-stream')};base64," + base64.b64encode(p.read_bytes()).decode()
+
+
+def _font_urls(brand: dict, bdir: Path) -> dict:
     out = {}
     for f in brand["fonts"].values():
         for rel in f.get("files") or []:
-            p = bdir / rel
-            out[rel] = f"data:{mime.get(p.suffix, 'application/octet-stream')};base64," + base64.b64encode(p.read_bytes()).decode()
+            st = (bdir / rel).stat()
+            out[rel] = _data_url(str(bdir / rel), st.st_mtime_ns, st.st_size)
     return out
 
 
@@ -77,7 +85,8 @@ def plan(sb: dict, fps: int) -> dict:
     for k, s in enumerate(scenes):
         tr = s["params"].get("transition_in") or {"type": "cut", "dur_ms": 0}
         d = frames(tr.get("dur_ms", 0), fps) if k else 0
-        d = max(0, min(d, durs[k] - 1, durs[k - 1] - 1)) if k else 0
+        # leave the previous clip at least one frame of its own between its incoming and outgoing overlaps
+        d = max(0, min(d, durs[k] - 1, durs[k - 1] - 1 - (clips[k - 1]["overlap_f"] if k else 0))) if k else 0
         mode = "cut" if d == 0 else "page" if tr["type"] in IN_PAGE else "xfade" if tr["type"] in XFADE else "cut"
         if mode == "cut":
             d = 0

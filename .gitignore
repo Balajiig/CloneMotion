@@ -6,3 +6,4 @@ projects/
 tests/fixtures/out/
 *.tmp
 dist/
+/input/

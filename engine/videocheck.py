@@ -17,11 +17,12 @@ from engine.common import EXIT_MISSING_DEP, CliError, read_json
 BLACK_PIX_TH = 0.05          # luma below ~5% of range counts as black (dark brand backgrounds sit above it)
 FREEZE_NOISE, FREEZE_MIN_S = "-60dB", 2.0
 STUCK_RATIO = 0.9            # frozen for >= 90% of the duration -> error (seek is not driving the timeline)
+LOUDNESS_TOL_LU = 2.0       # integrated loudness within +-2 LU of the render target
 
 
 def _probe(path: Path) -> dict:
     p = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries",
-                        "stream=index,codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt,nb_read_frames"
+                        "stream=index,codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt,nb_read_frames,duration"
                         ":format=duration,format_name", "-of", "json", str(path)], capture_output=True, text=True)
     if p.returncode != 0:
         raise CliError(f"ffprobe cannot read {path.name}: {p.stderr.strip()[-200:]}", "bad_video")
@@ -74,7 +75,8 @@ def check(mp4: str, expect: dict | None = None) -> dict:
     if side.exists():
         try:
             target = {k: v for k, v in read_json(side).items() if k in ("w", "h", "fps", "frames", "duration_ms", "codec",
-                                                                       "pix_fmt", "audio", "dark_bg_ok")}
+                                                                       "pix_fmt", "audio", "dark_bg_ok",
+                                                                       "loudness_lufs", "audio_codec")}
         except ValueError:
             target = {}
     target.update({k: v for k, v in (expect or {}).items() if v is not None})
@@ -87,7 +89,8 @@ def check(mp4: str, expect: dict | None = None) -> dict:
     v = vs[0]
     fps = float(Fraction(v.get("avg_frame_rate") or v.get("r_frame_rate") or "0/1")) if v.get("avg_frame_rate") != "0/0" else 0.0
     nb = int(v.get("nb_read_frames") or 0)
-    dur_ms = float(info.get("format", {}).get("duration") or 0) * 1000
+    dur_ms = float(v.get("duration") or info.get("format", {}).get("duration") or 0) * 1000
+    aud = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), None)
     got = {"codec": v.get("codec_name"), "pix_fmt": v.get("pix_fmt"), "w": v.get("width"), "h": v.get("height"),
            "fps": round(fps, 3), "frames": nb, "duration_ms": round(dur_ms, 1), "audio": has_audio,
            "faststart": _faststart(path)}
@@ -109,6 +112,20 @@ def check(mp4: str, expect: dict | None = None) -> dict:
         errors.append(f"frame count {nb} != {target['frames']}")
     if "audio" in target and has_audio != target["audio"]:
         errors.append(f"audio stream {'present' if has_audio else 'missing'}, expected {target['audio']}")
+    if aud:
+        got["audio_codec"] = aud.get("codec_name")
+        got["audio_ms"] = round(float(aud.get("duration") or 0) * 1000, 1)
+        if abs(got["audio_ms"] - dur_ms) > 2 * frame_ms:
+            errors.append(f"audio {got['audio_ms']} ms vs video {got['duration_ms']} ms (more than 2 frames apart)")
+        if target.get("audio_codec") and got["audio_codec"] != target["audio_codec"]:
+            errors.append(f"audio codec {got['audio_codec']} != {target['audio_codec']}")
+        lt = (target.get("loudness_lufs") or {}).get("target") if isinstance(target.get("loudness_lufs"), dict) \
+            else target.get("loudness_lufs")
+        if lt is not None:
+            from engine.audio import loudness
+            got["lufs"] = loudness(path)
+            if got["lufs"] is None or abs(got["lufs"] - lt) > LOUDNESS_TOL_LU:
+                errors.append(f"integrated loudness {got['lufs']} LUFS not within {LOUDNESS_TOL_LU} LU of {lt}")
     if got["faststart"] is False:
         errors.append("moov atom after mdat (not +faststart)")
     black, freezes = _detect(path)

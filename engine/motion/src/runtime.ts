@@ -128,6 +128,8 @@ async function mount(cfg: PageConfig, spec: SceneSpec, stage: HTMLElement, base:
     '--cm-bg': p.colors.bg, '--cm-text': p.colors.text, '--cm-primary': p.colors.primary, '--cm-accent': p.colors.accent,
     '--cm-on-accent': contrast(p.colors.text, p.colors.accent) >= contrast(p.colors.bg, p.colors.accent)
       ? p.colors.text : p.colors.bg,
+    '--cm-on-primary': contrast(p.colors.text, p.colors.primary) >= contrast(p.colors.bg, p.colors.primary)
+      ? p.colors.text : p.colors.bg,
     '--cm-align': p.layout?.align ?? 'center', '--cm-y': String(p.layout?.y ?? 0.5),
   };
   for (const [role, key] of Object.entries({ headline: 'heading', body: 'body', cta: 'heading', ...p.fonts })) {

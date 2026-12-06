@@ -224,6 +224,70 @@ Status: done.
 - Known limits: the per-frame screenshot cost dominates (a CDP screencast or beginFrame capture would be faster).
   xfade re-encodes the whole video once. Exits are still not animated. No audio yet.
 
+## M5 - Voice, audio mix, QA compare, more templates, speed, end-to-end
+
+Plan
+1. `voice <project> [--voice id] [--script file] [--force]` (optional; nothing else depends on it). Text = each
+   scene's `narration.text` (drafts write one from the copy; `--script` = JSON {"B1": "..."} or `B1: ...` lines,
+   written into storyboard.json). Kokoro (kokoro-onnx) runs in a subprocess: `CM_VOICE_PYTHON` (default this
+   python) + engine/voice/kokoro_worker.py, model from KOKORO_MODEL_DIR (alias CM_KOKORO_DIR). Missing model or
+   package -> exact setup steps, exit 3; renders stay silent. `CM_TTS_CMD` swaps the synthesizer (same JSON
+   protocol; tests use a tone generator). Per segment: audio/voice/<B>.<key>.wav cached by sha1(text, voice,
+   speed, model key), duration (measured), word timings (from phoneme durations if the model exports them,
+   else proportional to characters, `inferred`). Summary in audio/voice.json.
+2. Alignment (part of `voice`): narration k starts at scene k's start; scene k needs
+   narration + 300 ms pad + the next scene's in-page overlap. duration = max(visual, need), where visual = the
+   pre-alignment duration (kept in `visual_ms`). If the storyboard has `target_ms` (written by
+   `storyboard --duration-ms`) the extra time is taken back from scenes with spare hold. Only changed scenes get
+   new pages, so only their clips (and an in-page successor) re-render.
+3. Audio (in `render`): narration placed on a sample-exact track (numpy), two-pass loudnorm to -16 LUFS / -1.5
+   dBTP; optional bed (`render --music <file>` copies it to audio/music.*) looped/trimmed, -20 dB under voice,
+   sidechaincompress ducking keyed by the narration, fades; AAC 48 kHz muxed with `-c:v copy`. `--silent`
+   forces no audio. Mix cached by key. validate-video: audio stream vs sidecar, audio length within 2 frames,
+   integrated loudness within +-2 LU of target; video duration from the video stream.
+4. `compare <project> [--format] [--preview]`: the analyzer stages run on the rendered MP4 (qa/<fmt>/, cached by
+   video key), so reference and output are measured by the same code. Metrics: scene count, per-scene timing
+   (ms delta and share-of-total delta), Lab Delta E (output vs planned brand colour, and vs reference for
+   originality/lightness structure), transition type per boundary (ref / planned / measured), easing family per
+   beat that came from a reference element. Each row is match / similar / differs; compare.md lists what
+   matched and what is only similar. Side-by-side contact sheet (ref | out per scene, labels burned, <=1600 px).
+5. Templates: shape-animation, floating-elements, icon-animation (built-in original line icons), zoom-transition;
+   draft mapping rules for them; same interface, all formats, determinism tests.
+6. Speed: CDP captureScreenshot with optimizeForSpeed (same pixels, 155 -> 73 ms per 1080x1920 frame here), one
+   browser per worker process, long clips split into frame-range parts so workers stay busy, xfade boundaries
+   rendered as separate short parts so the final concat is always a stream copy (unchanged scenes are never
+   re-encoded), font data URLs memoised.
+7. End-to-end: SKILL.md route for "analyse X, adapt to brand, N s aspect, voiceover, render final" with the
+   exact command chain; tests/test_acceptance.py runs that chain as written in the skill (fixture reference +
+   brand + tone TTS) and validates the MP4 with audio. Then a live run here with Kokoro. README quick start.
+
+Status: done.
+
+### M5 result
+- Live run of the acceptance request on a real 9:16 reference (local `input/`, gitignored, not committed) with
+  the invented Fernhollow brand: analyze 4 scenes; Kokoro af_heart narration (17 s; segments 2.75 / 2.65 / 2.97 /
+  2.92 s, all fit, nothing retimed, 20.000 s total); preview 13 s; final 73 s. validate-video: valid, h264
+  yuv420p 1080x1920, 600 frames, 20002 ms, AAC 20000 ms, -16.1 LUFS, faststart. compare (56 s): matched scene
+  count 4/4, render timing 4/4, transition types vs reference 3/3 and as planned 3/3, easing 3/3 (1 not
+  measurable), backgrounds vs brand 4/4, lightness 4/4; only similar: per-scene timing share (retimed to 20 s on
+  purpose); differs on purpose: palette mean dE 29.4 from the reference (92% of pixels on brand).
+- Fixture demo with Kokoro + synthetic bed: valid, -14.6 LUFS (within +-2 LU), audio 20000 ms.
+- Tests: 168 passed (6 min 35 s). Without optional deps (no dist/, no GSAP/tsc/kokoro env): 96 passed,
+  65 skipped, 0 failed. Acceptance test alone 2 min 22 s.
+- Speed: final 9:16 renders 46-69 s vs 79-95 s in M4 on a CPU-saturated machine; x264 medium (crf 18) is
+  ~40 CPU-s and kept. Parts are fixed 90-frame chunks keyed from the clip key (independent of worker count).
+
+Deviations / notes
+- Kokoro runs under `CM_VOICE_PYTHON` (any venv with kokoro-onnx 0.6.1, MIT, runtime dependency only; nothing
+  copied). The local model exports no phoneme durations, so word timings are proportional and `inferred`;
+  the measured path is covered by the fake synthesizer.
+- Music bed is normalised to -30 LUFS (instead of "-20 dB under voice") then ducked; mix needs `apad` + `-t`
+  so audio length equals video length.
+- compare grades a measured transition with conf < 0.5, or an ease of a different type group/direction, as n/a
+  ("not separable") rather than "differs"; boundaries are matched at the overlap midpoint.
+- doctor now checks Python Playwright + Chromium (the renderer is Python since M4) and accepts CM_GSAP / CM_TSC.
+- Empty templates/transitions/ removed (transitions live in the runtime + zoom-transition template).
+
 ## Next
-M5 - Voice (optional Kokoro narration from storyboard narration, timing to scenes, mix) + QA compare
-(reference vs output timing/structure report, side-by-side contact sheet).
+M6 candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic
+captions from voice timings, text-region aware layout transfer, and a faster encoder preset for previews.

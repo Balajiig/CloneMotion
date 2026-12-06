@@ -138,6 +138,25 @@
       "minimum": 0,
       "maximum": 0.1,
       "description": "linear scale drift of the whole scene over its duration (keeps holds alive); 0 = none"
+    },
+    "icons": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "icon-animation glyphs (built-in, original line icons)",
+      "items": {
+        "enum": [
+          "check",
+          "leaf",
+          "drop",
+          "bolt",
+          "star",
+          "heart",
+          "clock",
+          "box",
+          "arrow",
+          "spark"
+        ]
+      }
     }
   },
   "$defs": {

@@ -1,4 +1,4 @@
-"""M3: storyboard draft from the fixture's motion spec + the sample brand; storyboard validation."""
+"""M3/M5: storyboard draft from the fixture's motion spec + the sample brand; storyboard validation."""
 import copy
 import json
 import os
@@ -115,3 +115,46 @@ def test_corrupt_storyboard_fails(sb):
     for needle in ("originality", "unknown template spinning-cube", "61 chars > 60", "no slot 'tagline'",
                    "contrast 1.0", "wobble.out", "not a brand colour"):
         assert needle in msgs, (needle, msgs)
+
+
+def _scene(elements, trans="cut"):
+    ev = lambda v: {"v": v, "src": "measured", "conf": 0.9}
+    els = []
+    for i, (role, typ, bbox, text) in enumerate(elements):
+        e = {"id": f"S1.e{i + 1}", "role": ev(role), "bbox_norm": ev(bbox),
+             "entry": {"type": ev(typ), "t0": ev(100), "dur": ev(300), "ease": ev("power2.out"), "dir": ev("up")}}
+        if text:
+            e["text"] = {"content": ev("")}
+        els.append(e)
+    return {"id": "S1", "t0_ms": ev(0), "t1_ms": ev(3000), "transition_in": {"type": ev(trans)}, "elements": els}
+
+
+@pytest.mark.parametrize("elements,trans,want", [
+    ([("headline", "none", [0.3, 0.3, 0.4, 0.1], True), ("shape", "scale", [0.2, 0.2, 0.5, 0.5], False)], "cut",
+     "zoom-transition"),
+    ([("headline", "fade", [0.3, 0.2, 0.4, 0.1], True)], "zoom", "zoom-transition"),
+    ([("headline", "move", [0.3, 0.2, 0.4, 0.1], True)] + [("shape", "pop", [0.2 + 0.2 * k, 0.6, 0.08, 0.1], False)
+                                                          for k in range(3)], "cut", "icon-animation"),
+    ([("headline", "move", [0.3, 0.4, 0.4, 0.1], True), ("decor", "move", [0.1, 0.1, 0.05, 0.05], False),
+      ("decor", "pop", [0.8, 0.2, 0.2, 0.2], False), ("decor", "move", [0.8, 0.8, 0.02, 0.02], False)], "cut",
+     "floating-elements"),
+    ([("headline", "none", [0.3, 0.3, 0.4, 0.1], True), ("shape", "pop", [0.6, 0.6, 0.1, 0.1], False)], "cut",
+     "shape-animation"),
+    ([("headline", "none", [0.3, 0.3, 0.4, 0.1], True)], "cut", "kinetic-typography"),
+])
+def test_pick_template_for_new_templates(elements, trans, want):
+    from engine.storyboard import pick_template
+    assert pick_template(_scene(elements, trans), 0, 3)[0] == want
+
+
+def test_icons_and_narration_defaults():
+    from engine.storyboard import icons_for, narration_for
+    assert icons_for({"i1": "Picked within 24 hours", "i2": "Nothing added", "i3": "Glass bottles refilled"}) == \
+        ["clock", "check", "box"]
+    assert narration_for({"headline": "Pressed this morning", "sub": "From the valley."}) == \
+        "Pressed this morning. From the valley."
+
+
+def test_draft_writes_narration(sb):
+    for s in sb["doc"]["scenes"]:
+        assert s["narration"]["text"] and len(s["narration"]["text"]) <= 400

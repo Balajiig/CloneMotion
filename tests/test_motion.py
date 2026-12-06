@@ -1,4 +1,4 @@
-"""M3: scene runtime + five templates in Chromium. seek(t) must be a pure function of t (same DOM style
+"""M3/M5: scene runtime + nine templates in Chromium. seek(t) must be a pure function of t (same DOM style
 snapshot twice, after other seeks, and across page loads) in 16:9, 9:16 and 1:1, with every slot in frame."""
 import json
 import re
@@ -9,7 +9,8 @@ import pytest
 from conftest import ROOT
 import motion_host as mh
 
-TEMPLATES = ["kinetic-typography", "logo-reveal", "product-showcase", "image-reveal", "call-to-action"]
+TEMPLATES = ["kinetic-typography", "logo-reveal", "product-showcase", "image-reveal", "call-to-action",
+             "shape-animation", "floating-elements", "icon-animation", "zoom-transition"]
 SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 FIX = ROOT / "tests/fixtures/brand"
 BRAND = json.loads((FIX / "brand.json").read_text())
@@ -32,7 +33,7 @@ def config(tpl: str, aspect: str, dur: int = 3000) -> dict:
     params = {"colors": {"bg": c["background"], "text": c["text"], "primary": c["primary"], "accent": c["accent"]},
               "fonts": {"headline": "heading", "body": "body"},
               "assets": {"logo": "logo-light.svg", "product": "products/bottle.svg", "image": "images/hills.svg"},
-              "beats": {}, "seed": 4242}
+              "beats": {}, "seed": 4242, "icons": ["clock", "leaf", "box"]}
     return {"aspect": aspect, "brand": {"fonts": BRAND["fonts"]},
             "scene": {"id": "B1", "template": tpl, "duration_ms": dur, "params": params,
                       "copy": {k: fill(v["max"]) for k, v in meta["copy"].items()}}}

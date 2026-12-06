@@ -393,12 +393,32 @@ def human(summary: dict) -> str:
                 f"cached {summary['cached'] or 'none'}")
         if summary.get("out") is None:
             return head + "\n  " + summary["note"]
-        return head + f"\n  out {summary['out']} ({summary['frames']} frames, {fmt_ms(summary['duration_ms'])}, concat {summary['concat']})"
+        a = summary.get("audio")
+        aud = (f"audio: {len(a['segments'])} narration segment(s)" + (f" + {a['music']}" if a["music"] else "")
+               + f", {a['lufs']['measured']} LUFS") if a else "silent"
+        lines = [head + f" ({summary['parts']} part(s), {summary['workers']} worker(s), {summary['render_s']} s)",
+                 f"  out {summary['out']} ({summary['frames']} frames, {fmt_ms(summary['duration_ms'])}, {aud})"]
+        return "\n".join(lines + [f"  warning: {w}" for w in summary.get("warnings", [])])
+    if c == "voice":
+        lines = [f"voice {summary['project']} ({summary['engine']}): synthesized {summary['synthesized'] or 'none'}, "
+                 f"cached {summary['cached'] or 'none'} -> {summary['voice.json']}"]
+        lines += [f"  {i}: {ms / 1000:.2f} s, word timings {src}" for i, ms, src in summary["segments"]]
+        lines += [f"  retimed {i}: {a} -> {b} ms" for i, a, b in summary["retimed"]] or ["  no scene durations changed"]
+        lines.append(f"  total {fmt_ms(summary['duration_ms'])}" + (f" (target {fmt_ms(summary['target_ms'])})"
+                                                                     if summary.get("target_ms") else ""))
+        return "\n".join(lines + [f"  warning: {w}" for w in summary["warnings"]])
+    if c == "compare":
+        lines = [f"compare {summary['project']}: {summary['report']}, sheets {', '.join(summary['sheets'])}"]
+        for k, label in (("matched", "matched"), ("similar", "only similar"), ("differs", "differs"),
+                         ("intended", "different on purpose")):
+            lines += [f"  {label}: {x}" for x in summary["summary"][k]]
+        return "\n".join(lines)
     if c == "validate-video":
         g = summary["got"]
         lines = [f"{summary['file']}: " + ("valid" if summary["ok"] else "INVALID")
                  + f"  {g['codec']} {g['pix_fmt']} {g['w']}x{g['h']} @{g['fps']} fps, {g['frames']} frames, "
-                 f"{g['duration_ms']} ms, audio={g['audio']}, faststart={g['faststart']}"]
+                 f"{g['duration_ms']} ms, audio={g['audio']}, faststart={g['faststart']}"
+                 + (f", {g['audio_codec']} {g['audio_ms']} ms, {g.get('lufs')} LUFS" if g.get("audio_codec") else "")]
         lines += [f"  error: {e}" for e in summary["errors"]] + [f"  warning: {w}" for w in summary["warnings"]]
         return "\n".join(lines)
     return str(summary)

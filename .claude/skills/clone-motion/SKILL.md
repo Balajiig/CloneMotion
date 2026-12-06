@@ -10,31 +10,52 @@ Claude reasons and orchestrates; `bin/clonemotion` computes and renders (no AI i
 Load **one** workflow file at a time from `workflows/` when its intent is active.
 
 ## Capabilities (current)
-- Project setup and manifest. Cached analysis: ffprobe metadata, sampling (≤8 fps, 320 px), contact
-  sheets (4x3, timestamps), Lab k-means palette.
-- Reverse-engineering: scene cuts (±1 frame) and transition typing (cut/fade/wipe/slide/zoom/other),
-  per-scene bg + element tracks, entry/exit with fitted GSAP eases, text regions (no OCR),
-  `motion-spec.json` + `scenes.md`, `validate`.
-- Brand profile (init/validate: assets, contrast ≥ 4.5, font fallbacks). Storyboard draft: each reference scene
-  mapped to one of 5 templates (kinetic-typography, logo-reveal, product-showcase, image-reveal, call-to-action)
-  with the reference's durations, eases, directions and brand colours/fonts/assets. Claude writes the copy.
-- Templates are deterministic GSAP scenes (`window.__cm.seek`) for 16:9 / 9:16 / 1:1.
-- Generate self-contained file:// scene pages; render clips in Chromium (cached per scene, partial re-render),
-  transitions in-page or via ffmpeg xfade, concat to H.264 MP4 (preview 480p/15 fps, final native/30 fps);
-  `validate-video` (ffprobe targets, black/frozen frames).
-- Not yet: voice/narration, QA compare against the reference. Say so plainly; do not improvise them.
+- Cached analysis + reverse-engineering: metadata, contact sheets, Lab palette, scene cuts (±1 frame) and
+  transition types, element tracks with fitted GSAP eases, text regions (no OCR) -> `motion-spec.json`.
+- Brand profile (contrast ≥ 4.5, font fallbacks). Storyboard draft: each reference scene -> one of 9 templates
+  (kinetic-typography, logo-reveal, product-showcase, image-reveal, call-to-action, shape-animation,
+  floating-elements, icon-animation, zoom-transition) with the reference's timing/eases and brand identity.
+  Claude writes copy + narration. Deterministic GSAP scenes (`__cm.seek`) in 16:9 / 9:16 / 1:1.
+- Render: parallel cached parts, stream-copy join, transitions in-page or xfade, preview 480p/15 fps, final
+  native/30 fps; `validate-video`. Optional voice (Kokoro, offline) aligned to scenes, -16 LUFS mix, ducked bed.
+- `compare`: reference vs output measured by the same analyzer -> matched / only similar / differs report.
 
 ## Intent → workflow
-| User intent | Workflow | Status |
-|---|---|---|
-| "analyse this video", "what happens in this reference", contact sheets, palette | `workflows/analyze.md` | available |
-| "reverse-engineer the timing/easing", "build the motion spec", "what eases does it use" | `workflows/reverse-engineer.md` | available |
-| "use our brand", "here is our logo/colours/fonts", brand setup | `workflows/brand.md` | available |
-| "storyboard it", "map scenes to templates", "write the copy" | `workflows/storyboard.md` | available |
-| "build the scenes", "generate the pages" | `workflows/animate.md` | available |
-| "render it", "make the MP4", "preview", "export 9:16" | `workflows/render.md` | available |
-| "clone this motion style", "generate a branded video from this" | `analyze.md` → `reverse-engineer.md` → `brand.md` → `storyboard.md` → `animate.md` → `render.md` | available (silent) |
-| voice, qa-compare, troubleshoot | (later milestones) | not built |
+| User intent | Workflow |
+|---|---|
+| "analyse this video", contact sheets, palette | `workflows/analyze.md` |
+| "reverse-engineer the timing/easing", "build the motion spec" | `workflows/reverse-engineer.md` |
+| "use our brand", logo/colours/fonts | `workflows/brand.md` |
+| "storyboard it", "map scenes to templates", "write the copy" | `workflows/storyboard.md` |
+| "build the scenes", "generate the pages" | `workflows/animate.md` |
+| "add a voiceover", "narrate it", "change the voice" | `workflows/voice.md` |
+| "render it", "make the MP4", "preview", "export 9:16", "add music" | `workflows/render.md` |
+| "how close is it to the reference", "QA it", "compare" | `workflows/qa-compare.md` |
+| "analyse X, adapt to <brand>, N s, aspect, (voiceover), render final" | **End-to-end** below |
+| broken run / odd output | Error recovery table below |
+
+## End-to-end (natural language -> final MP4, no manual script calls)
+Map the request to variables, run `doctor`, then this chain from the repo root. Stop on a non-zero exit and use the
+error table; the only interactive step is the copy pass. No voiceover asked -> skip `voice` (video is silent).
+Brand: `BRAND_DIR` holds brand.json + assets; if the user gave loose material, build it first (`brand.md`).
+<!-- e2e:start -->
+```bash
+bin/clonemotion analyze "$VIDEO" --project "$NAME" --json
+bin/clonemotion brand init "$NAME" --from "$BRAND_DIR" --json
+bin/clonemotion brand validate "$NAME" --json
+bin/clonemotion storyboard "$NAME" --aspect "$ASPECT" --duration-ms "$DUR_MS" --json
+# copy pass: rewrite copy + narration in storyboard/storyboard.json (workflows/storyboard.md), then:
+bin/clonemotion validate "$NAME" --json
+bin/clonemotion voice "$NAME" --json                  # voiceover asked; exit 3 -> relay fix, continue silent
+bin/clonemotion render "$NAME" --preview --json       # view ONE contact sheet of the preview
+bin/clonemotion render "$NAME" --json
+bin/clonemotion validate-video "${CM_PROJECTS:-projects}/$NAME/render/$FMT/${NAME}_$FMT.mp4" --json
+bin/clonemotion compare "$NAME" --json                # report matched / only similar / differs
+```
+<!-- e2e:end -->
+Example: "Analyse ./input/reference.mp4, adapt to Fernhollow, 20s 9:16, add voiceover, render final" ->
+`VIDEO=./input/reference.mp4 NAME=reference BRAND_DIR=<fernhollow dir> ASPECT=9:16 FMT=9x16 DUR_MS=20000`.
+Report: output path, validate-video line, voice/retime summary, compare verdict, anything assumed.
 
 ## Invariants (never break)
 1. Evidence vs inference: every spec value carries `src` = measured | inferred | assumed and `conf` 0-1.
@@ -49,23 +70,21 @@ Load **one** workflow file at a time from `workflows/` when its intent is active
 ## CLI cheat sheet
 ```bash
 bin/clonemotion doctor [--json]                       # deps; exit 3 = something required missing
-bin/clonemotion init <name>                           # projects/<name>/ + manifest.json
-bin/clonemotion analyze <video> [--project <name>] [--force] [--json]
-bin/clonemotion status <project> [--json]             # done / stale / missing per stage
-bin/clonemotion inspect <project> [--scene S2] [--json]
-bin/clonemotion validate <project> [--json]           # spec + brand + storyboard; exit 1 invalid, 3 no jsonschema
-bin/clonemotion brand init <project> [--from DIR]     # brand/brand.json (template or copy + assets)
-bin/clonemotion brand validate <project> [--json]     # assets, contrast >= 4.5, font fallbacks
-bin/clonemotion storyboard <project> [--aspect 16:9|9:16|1:1] [--duration-ms N] [--force] [--json]
-bin/clonemotion generate <project> [--format 16x9|9x16|1x1] [--json]        # scenes/<fmt>/<B>/index.html
-bin/clonemotion render <project> [--preview] [--format F] [--scenes B1,B3] [--force] [--json]
-bin/clonemotion validate-video <mp4> [--json]         # exit 1 on codec/size/fps/frames/duration/black/stuck
+bin/clonemotion init <name> | status <p> | inspect <p> [--scene S2] | validate <p>
+bin/clonemotion analyze <video> [--project <name>]
+bin/clonemotion brand init <p> [--from DIR] | brand validate <p>
+bin/clonemotion storyboard <p> [--aspect 16:9|9:16|1:1] [--duration-ms N] [--force]
+bin/clonemotion voice <p> [--voice af_heart] [--script FILE]               # optional narration + alignment
+bin/clonemotion generate <p> [--format 16x9|9x16|1x1]                     # scenes/<fmt>/<B>/index.html
+bin/clonemotion render <p> [--preview] [--format F] [--scenes B1,B3] [--music FILE|none] [--silent]
+bin/clonemotion validate-video <mp4>                  # exit 1 on targets/black/stuck/audio/loudness
+bin/clonemotion compare <p> [--format F] [--preview]  # qa/<fmt>/compare.md + compare-N.jpg
 ```
 All commands: `--json` → one compact JSON object on stdout, logs on stderr; idempotent; `--force` recomputes.
 Exit codes: 0 ok · 1 error (e.g. file not found, unreadable video) · 2 usage · 3 missing dependency.
 
 ## Project layout
-`projects/<name>/{input,analysis,brand,storyboard,scenes,audio,render,cache}` + `manifest.json`.
+`projects/<name>/{input,analysis,brand,storyboard,scenes,audio,render,cache,qa}` + `manifest.json`.
 Analysis outputs: `analysis/scenes.md` (read this), `motion-spec.json`, `scenes.json`, `elements.json`,
 `text.json`, `palette.json`, `meta.json`, `sheets/sheet-NN.jpg`, `frames/<Sn>_<ms>ms.jpg` (rest frames).
 Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer, src inferred),
@@ -80,6 +99,7 @@ Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer,
 - [ ] Viewed ≤3 images; quoted timestamps from tile labels or `inspect`, not guessed.
 - [ ] Storyboard: `validate` passes; copy is original (brand messaging only); measured beats kept.
 - [ ] Render: preview checked on one contact sheet before the final; `validate-video` ok; warnings reported.
+- [ ] Voice: word-timing src stated; retimed scenes listed. Compare: "similar" never reported as "matched".
 
 ## Error recovery
 | Symptom | Cause | Action |
@@ -95,4 +115,6 @@ Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer,
 | exit 1, `bad_brand` on storyboard | brand.json errors | `brand validate`, fix per `workflows/brand.md` |
 | doctor: `motion build (dist/)` missing | TS not compiled | relay `npm i && npm run build:motion` |
 | exit 1 `render_failed` | a scene page errored | open `scenes/<fmt>/<B>/index.html`, read `__cm.error` |
-| validate-video errors | bad frames/timing | see table in `workflows/render.md` |
+| validate-video errors | bad frames/timing/audio | see table in `workflows/render.md` |
+| voice exit 3 | Kokoro package/model missing | relay the `fix` line; render stays silent |
+| render `voice_stale` / compare `stale_render` | edited after voice / render | rerun `voice` / `render` |

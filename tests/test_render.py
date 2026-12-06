@@ -1,4 +1,4 @@
-"""M4: generate (file:// pages), frame plan, render cache / partial re-render, formats, xfade, validate-video."""
+"""M4/M5: generate (file:// pages), frame plan, parts, render cache / partial re-render, formats, xfade, validate-video."""
 import copy
 import hashlib
 import json
@@ -118,6 +118,36 @@ def test_generate_writes_self_contained_file_pages(proj):
     assert again["written"] == [] and not again["compiled"]                    # idempotent
 
 
+def test_parts_are_fixed_chunks_with_xfade_overlaps():
+    sb = make_storyboard(dur=7000, trans=("cut", "dissolve", "fade", "cut"))
+    pl = compose.plan(sb, 30)
+    keys = {c["id"]: c["id"].lower() * 12 for c in pl["clips"]}
+    fparts, xfades, order = render.parts(pl, keys, chunk=90)
+    b1 = [(p["a"], p["b"], p["role"]) for p in fparts if p["clip"] == "B1"]
+    assert b1 == [(0, 90, "body"), (90, 180, "body"), (180, 198, "body"), (198, 210, "tail")]
+    b2 = [(p["a"], p["b"], p["role"]) for p in fparts if p["clip"] == "B2"]
+    assert b2[0] == (0, 12, "head") and b2[1] == (12, 90, "body")
+    assert len(xfades) == 1 and xfades[0]["frames"] == 12 and order.index(xfades[0]["file"]) == 3
+    frames = sum(p["b"] - p["a"] for p in fparts if p["role"] == "body") + sum(x["frames"] for x in xfades)
+    assert frames == pl["frames"]                                              # output = body parts + xfades
+
+
+def test_cdp_capture_matches_playwright_screenshot(proj):
+    import cv2
+    import numpy as np
+    proj["cm"]("generate", "rp", "--format", "9x16")
+    page = proj["pdir"] / "scenes/9x16/B3/index.html"
+    from playwright.sync_api import sync_playwright
+    dec = lambda b: cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
+    with sync_playwright() as p:
+        b = render.launch(p)
+        pg = render.open_page(b, page, (1080, 1920), None)
+        snap = render.Shooter(pg, "png")
+        for n in (0, 9, 23):
+            assert np.array_equal(dec(snap(n * 1000 / 30)), dec(render.shot(pg, n * 1000 / 30, "png")))
+        b.close()
+
+
 def test_frame_n_is_identical_across_fresh_pages(proj):
     proj["cm"]("generate", "rp", "--format", "9x16")
     page = proj["pdir"] / "scenes/9x16/B3/index.html"                         # includes the in-page fade
@@ -139,17 +169,19 @@ def test_cache_skip_and_partial_rerender(proj):
     first = proj["cm"]("render", "rp", "--preview")
     assert sorted(first["rendered"]) == ["B1", "B2", "B3", "B4"] and first["out"]
     again = proj["cm"]("render", "rp", "--preview")
-    assert again["rendered"] == [] and sorted(again["cached"]) == ["B1", "B2", "B3", "B4"] and not again["concatenated"]
+    assert again["rendered"] == [] and sorted(again["cached"]) == ["B1", "B2", "B3", "B4"] and not again["joined"] and again["parts"] == 0
     sb = json.loads((proj["pdir"] / "storyboard/storyboard.json").read_text())
     sb["scenes"][0]["copy"]["headline"] = "Squeezed at dawn."                  # B2 enters on a cut: only B1 changes
     proj["write"](sb)
     edited = proj["cm"]("render", "rp", "--preview")
-    assert edited["rendered"] == ["B1"] and edited["concatenated"]
+    assert edited["rendered"] == ["B1"] and edited["joined"]
     sb["scenes"][1]["copy"]["headline"] = "Picked today"                        # B3 fades in over B2: both change
     proj["write"](sb)
     assert sorted(proj["cm"]("render", "rp", "--preview")["rendered"]) == ["B2", "B3"]
     clips = sorted(p.name.split(".")[0] for p in (proj["pdir"] / "render/16x9-preview/clips").glob("*.mp4"))
-    assert clips == ["B1", "B2", "B3", "B4"]                                    # superseded clips removed
+    assert clips == ["B1", "B2", "B3", "B4"]                                    # superseded parts removed
+    forced = proj["cm"]("render", "rp", "--preview", "--force", "--scenes", "B4")
+    assert forced["rendered"] == ["B4"] and forced["missing"] == [] and forced["out"]
 
 
 def test_scenes_flag_renders_only_selected(proj):
@@ -188,10 +220,17 @@ def test_final_render_native_30fps(proj):
 def test_xfade_fallback(proj):
     proj["write"](make_storyboard(trans=("cut", "dissolve", "fade", "cut")))
     out = proj["cm"]("render", "rp", "--preview")
-    assert out["concat"] == "xfade" and ["B2", "xfade", "dissolve"] in out["transitions"]
+    assert ["B2", "xfade", "dissolve"] in out["transitions"]
+    cdir = proj["pdir"] / "render/16x9-preview/clips"
+    assert len(list(cdir.glob("B2.xfade.*.mp4"))) == 1                       # only the overlap is re-encoded
     v = proj["cm"]("validate-video", out["path"])
     assert v["ok"], v["errors"]
     assert v["got"]["frames"] == out["frames"] == 60 - 6 - 6
+    sb = json.loads((proj["pdir"] / "storyboard/storyboard.json").read_text())
+    sb["scenes"][3]["copy"]["cta"] = "Order today"                            # far from the xfade: B2 parts kept
+    proj["write"](sb)
+    again = proj["cm"]("render", "rp", "--preview")
+    assert again["rendered"] == ["B4"] and len(list(cdir.glob("B2.xfade.*.mp4"))) == 1
 
 
 # validate-video negatives ------------------------------------------------------------------------------------

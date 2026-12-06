@@ -31,7 +31,16 @@ Rule: inspect only local copies, never browse for them. Copy only MIT / Apache-2
 - Decision: **nothing copied in M0.** We may adapt `voice.py` and the loudness step in the voice milestone,
   with attribution.
 - Note: a BeatReel install caches the Kokoro model files (`kokoro-v1.0.onnx`, `voices-v1.0.bin`). Point
-  `CM_KOKORO_DIR` at that folder to avoid a second download.
+  `KOKORO_MODEL_DIR` at that folder to avoid a second download.
+
+## M5 (voice + audio)
+- BeatReel `core/voice.py` / `core/sound.py` were not copied. `engine/voice/kokoro_worker.py` calls kokoro-onnx's
+  public API (`Kokoro.create_timed`) directly and the loudness step is ffmpeg's two-pass `loudnorm`, so neither
+  pyloudnorm nor soundfile is needed in the main interpreter.
+- kokoro-onnx (**MIT**, (c) 2025 thewh1teagle) is a runtime dependency installed by the user, not vendored. The
+  Kokoro-82M weights (`kokoro-v1.0.onnx`, `voices-v1.0.bin`, Apache-2.0) are downloaded by the user into
+  `KOKORO_MODEL_DIR`. An existing install can be reused without copying: `CM_VOICE_PYTHON=<venv python>` and
+  `KOKORO_MODEL_DIR=<folder with the model files>`.
 
 ## Copied files
 | File | From | Licence | Attribution |

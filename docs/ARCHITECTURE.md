@@ -18,11 +18,12 @@ analysis/spec.json            motion-spec (schemas/motion-spec.schema.json)
   │ storyboard   (Claude)                 storyboard/storyboard.json (schemas/storyboard.schema.json)
   ▼
 scenes/<id>/index.html        template + params + brand → HTML/SVG/CSS + GSAP timeline (paused)
-  │ voice        (py, optional)  audio/vo.wav + timing.json (Kokoro, offline)
-  │ render       (ts)  Playwright seeks each frame → PNG → ffmpeg encode per scene → concat → mux audio
+  │ voice        (py, optional)  audio/voice/<B>.<key>.wav + audio/voice.json; aligns scene durations (Kokoro)
+  │ render       (py)  Playwright seeks each frame → CDP PNG → ffmpeg per 90-frame part → stream-copy join
+  │                    → narration mix (-16 LUFS, ducked bed) → mux AAC
   ▼
-render/preview.mp4 (480p/15fps) → render/final_<aspect>.mp4 (30 fps)
-  │ qa-compare   (py/ts)  activity curves + side-by-side sheets vs reference (timing, not pixels)
+render/<fmt>-preview/<p>_<fmt>_preview.mp4 (480p/15fps) → render/<fmt>/<p>_<fmt>.mp4 (30 fps)
+  │ compare      (py)  analyzer re-run on the output → qa/<fmt>/compare.md + side-by-side sheets
 ```
 
 Every stage writes its status to `projects/<name>/manifest.json` (schemas/project-manifest.schema.json).
@@ -61,9 +62,11 @@ other. The dispatcher calls `python3 engine/...` or `node engine/...` as a subpr
 |---|---|---|
 | Source video | `sha1(size ‖ first 1 MiB ‖ last 1 MiB)` | `cache/<vkey>/` |
 | Metadata, frames, sheets, scenes, motion, spec | `vkey + stage params + analyzer version` | `cache/<vkey>/<stage>-<phash>.*` |
-| Scene render | `sha1(scene spec ‖ template version ‖ brand profile ‖ format)` | `cache/scenes/<key>/` (frames + segment mp4) |
-| Voice | `sha1(text ‖ voice ‖ speed ‖ engine version)` | `cache/voice/<key>.wav` |
-| Final | `sha1(ordered scene keys ‖ audio key ‖ encode params)` | `render/` |
+| Scene render | `sha1(page html (scene ‖ under scene ‖ templates ‖ runtime ‖ GSAP ‖ brand) ‖ asset bytes ‖ frames/fps/size)` | `render/<fmt>/clips/<B>.<key>.<a>-<b>.mp4` (90-frame parts) |
+| Voice | `sha1(text ‖ voice ‖ speed ‖ lang ‖ model content keys ‖ version)` | `audio/voice/<B>.<key>.wav` |
+| Audio mix | `sha1(segment keys ‖ offsets ‖ length ‖ music content key ‖ settings)` | `render/<fmt>/audio.<key>.m4a` |
+| Final | `sha1(ordered part names ‖ audio key)` | `render/<fmt>/<p>_<fmt>.mp4` + sidecar json |
+| Compare | output video key + analyzer stage keys | `qa/<fmt>/` |
 
 Commands are idempotent. When the key matches they return the cached result (`"cached": true` in `--json`).
 `--force` recomputes. A changed scene invalidates only that scene's segment. Concat re-runs cheaply.

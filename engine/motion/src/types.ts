@@ -18,6 +18,7 @@ export interface Params {
   beats: Record<string, BeatParams>;
   seed: number;
   ambient?: number;
+  icons?: string[];
 }
 
 /** The scene config every template receives: {id, duration_ms, params}. */
@@ -32,6 +33,7 @@ export interface TemplateMeta {
   id: string; version: string; title: string;
   copy: Record<string, { max: number; required?: boolean }>;
   assets: Record<string, { required?: boolean }>;
+  text_on?: 'primary' | 'accent';
   beats: Record<string, BeatDefault & { from?: 'text' | 'mover' | 'logo' | 'product' | 'image' }>;
 }
 

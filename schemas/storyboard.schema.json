@@ -11,6 +11,7 @@
     "project": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
     "aspect": { "enum": ["16:9", "9:16", "1:1"], "description": "1920x1080, 1080x1920, 1080x1080" },
     "fps": { "const": 30 },
+    "target_ms": { "type": "integer", "minimum": 1000, "maximum": 600000, "description": "requested total (storyboard --duration-ms); voice alignment keeps to it when it can" },
     "scenes": {
       "type": "array",
       "minItems": 1,
@@ -29,6 +30,7 @@
             "additionalProperties": { "type": "string", "maxLength": 160 }
           },
           "duration_ms": { "type": "integer", "minimum": 200, "maximum": 60000 },
+          "visual_ms": { "type": "integer", "minimum": 200, "maximum": 60000, "description": "duration before narration alignment (written by `voice`)" },
           "narration": {
             "type": "object",
             "additionalProperties": false,
