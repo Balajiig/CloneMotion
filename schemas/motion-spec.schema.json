@@ -57,7 +57,8 @@
         "v": true,
         "src": { "$ref": "#/$defs/src" },
         "conf": { "$ref": "#/$defs/conf" },
-        "note": { "type": "string", "maxLength": 120 }
+        "note": { "type": "string", "maxLength": 120 },
+        "origin": { "enum": ["lottie", "capture"], "description": "optional: the value was read directly from a Lottie file or a live page capture (real, not estimated). Absent = estimated from video or inferred." }
       }
     },
     "px": { "$ref": "#/$defs/ev", "properties": { "v": { "type": "integer", "minimum": 1 } } },
@@ -179,7 +180,8 @@
               "x": { "type": "number" },
               "y": { "type": "number" },
               "src": { "$ref": "#/$defs/src" },
-              "conf": { "$ref": "#/$defs/conf" }
+              "conf": { "$ref": "#/$defs/conf" },
+              "origin": { "enum": ["lottie", "capture"] }
             }
           }
         },

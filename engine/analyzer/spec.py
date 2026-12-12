@@ -13,11 +13,29 @@ ROLES = {"headline", "subhead", "body", "logo", "product", "shape", "icon", "ima
 FONT_CLASSES = {"sans", "serif", "mono", "display", "script", "unknown"}
 
 
-def ev(v, src="measured", conf=0.9, note=None) -> dict:
+def ev(v, src="measured", conf=0.9, note=None, origin=None) -> dict:
+    """Evidence leaf. origin: 'lottie' | 'capture' when the value was read directly from that source (rule 1)."""
     out = {"v": v, "src": src, "conf": round(float(min(1.0, max(0.0, conf))), 2)}
     if note:
         out["note"] = note[:120]
+    if origin:
+        out["origin"] = origin
     return out
+
+
+def tag_origin(obj, origin: str):
+    """Mark every measured evidence leaf under obj as read from `origin` (lottie | capture); in place."""
+    if isinstance(obj, dict):
+        if {"v", "src", "conf"} <= obj.keys():
+            if obj["src"] == "measured":
+                obj["origin"] = origin
+            return obj
+        for x in obj.values():
+            tag_origin(x, origin)
+    elif isinstance(obj, list):
+        for x in obj:
+            tag_origin(x, origin)
+    return obj
 
 
 def _rgb(hx: str):

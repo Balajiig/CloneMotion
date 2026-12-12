@@ -235,11 +235,81 @@ class Run:
         return [self.an / "motion-spec.json", self.an / "scenes.md"]
 
 
+LOTTIE_STAGES = ("lottie", "spec")
+
+
+def lottie_keys(vkey: str, pdir: Path | None = None) -> dict:
+    from engine.analyzer.lottie import LOTTIE_VERSION
+    k = sha1_str("lottie", vkey, LOTTIE_VERSION, ANALYZER_VERSION)
+    return {"lottie": k[:16], "spec": sha1_str("spec", k, PARAMS["spec"], annotations_hash(pdir), ANALYZER_VERSION)[:16]}
+
+
+def analyze_lottie(src: Path, name: str, force: bool = False) -> dict:
+    """Lottie input: keyframes are read from the file (stage lottie), then the spec is built from them (stage spec).
+    There are no decoded frames, so sheets / beats / filmstrips do not exist for such a project."""
+    from engine.analyzer import lottie
+    from engine.analyzer import spec as sp
+    pdir = proj.project_dir(name)
+    if not (pdir / "manifest.json").exists():
+        proj.init(name)
+    pdir, m = proj.load(name)
+    vkey = video_key(src)
+    dest = ingest(src, pdir, vkey)
+    m["input"] = {"file": str(dest.relative_to(pdir)), "vkey": vkey, "size": dest.stat().st_size, "kind": "lottie"}
+    keys = lottie_keys(vkey, pdir)
+    an = pdir / "analysis"
+    computed, cached = [], []
+    for stage in LOTTIE_STAGES:
+        if not force and _fresh(m, pdir, stage, keys[stage]):
+            cached.append(stage)
+            continue
+        try:
+            if stage == "lottie":
+                log(f"[lottie] reading keyframes from {dest.name}")
+                data = lottie.parse(lottie.load(dest))
+                write_json(an / "lottie.json", data)
+                write_json(an / "meta.json", {
+                    "v": "meta/1", "vkey": vkey, "file": str(dest.relative_to(pdir)), "w": data["w"], "h": data["h"],
+                    "fps": data["fr"], "dur_ms": data["dur_ms"], "frames": data["frames"], "codec": "lottie",
+                    "has_audio": False, "vfr": False, "analysis": {"src": "measured", "kind": "lottie"}, "samples_ms": []})
+                outputs = [an / "lottie.json", an / "meta.json"]
+            else:
+                ap = an / "annotations.json"
+                spec, warnings = lottie.to_spec(read_json(an / "lottie.json"), read_json(an / "meta.json"),
+                                                read_json(ap) if ap.exists() else {})
+                for w in warnings:
+                    log(f"[spec] warning: {w}")
+                write_json(an / "motion-spec.json", spec)
+                write_atomic(an / "scenes.md", sp.scenes_md(spec))
+                write_json(an / "scenes.json", {"v": "scenes/lottie", "scenes": [
+                    {"id": s["id"], "t0_ms": s["t0_ms"]["v"], "t1_ms": s["t1_ms"]["v"], "file": None,
+                     "in": None if i == 0 else {"type": s["transition_in"]["type"]["v"], "conf": s["transition_in"]["type"]["conf"]}}
+                    for i, s in enumerate(spec["scenes"])]})
+                outputs = [an / "motion-spec.json", an / "scenes.md", an / "scenes.json"]
+        except CliError as e:
+            m["stages"][stage] = {"status": "failed", "error": e.msg[:500]}
+            proj.save(pdir, m)
+            raise
+        m["stages"][stage] = {"status": "done", "key": keys[stage], "outputs": [str(o.relative_to(pdir)) for o in outputs]}
+        proj.save(pdir, m)
+        computed.append(stage)
+    spec = read_json(an / "motion-spec.json")
+    return {"ok": True, "cmd": "analyze", "project": name, "vkey": vkey, "kind": "lottie", "computed": computed,
+            "cached": cached, "scenes": [[s["id"], s["t0_ms"]["v"], s["t1_ms"]["v"],
+                                          s["transition_in"]["type"]["v"] if i else "start"] for i, s in enumerate(spec["scenes"])],
+            "palette": [p["hex"]["v"] for p in spec["palette"][:6]], "sheets": [], "spec": "analysis/motion-spec.json",
+            "scenes_md": "analysis/scenes.md",
+            "note": "Lottie: keyframes read from the file (measured, conf 1.0); no frames, so no sheets, beats or filmstrips"}
+
+
 def analyze(video: str, name: str | None = None, force: bool = False) -> dict:
     src = Path(video).expanduser()
     if not src.is_file():
         raise CliError(f"video not found: {video}", "not_found")
     name = name or proj.slug(src.stem)
+    from engine.analyzer.lottie import is_lottie
+    if is_lottie(src):
+        return analyze_lottie(src, name, force)
     pdir = proj.project_dir(name)
     if not (pdir / "manifest.json").exists():
         proj.init(name)
@@ -281,6 +351,9 @@ def _analysed(name: str) -> tuple[Path, dict, Run]:
     if not inp or not (pdir / inp["file"]).exists():
         raise CliError(f"{name} has no analysed input video", "not_found",
                        fix=f"clonemotion analyze <video> --project {name}")
+    if inp.get("kind") == "lottie":
+        raise CliError(f"{name} was analysed from a Lottie file: it has no frames for beats or filmstrips", "not_supported",
+                       fix="render the Lottie to MP4 (e.g. with the reanimate skill) and analyze that into another project")
     dest = pdir / inp["file"]
     vkey = video_key(dest)
     keys = stage_keys(vkey, pdir)
@@ -369,9 +442,10 @@ def status(name: str) -> dict:
     inp = m.get("input")
     path = pdir / inp["file"] if inp else None
     live = video_key(path) if path and path.exists() else None
-    keys = stage_keys(live, pdir) if live else {}
+    is_l = bool(inp and inp.get("kind") == "lottie")
+    keys = (lottie_keys if is_l else stage_keys)(live, pdir) if live else {}
     rows = []
-    for s in STAGES:
+    for s in (LOTTIE_STAGES if is_l else STAGES):
         st = m["stages"].get(s) or {}
         if not live or st.get("status") != "done" or not all((pdir / o).exists() for o in st.get("outputs", [])):
             state = "failed" if st.get("status") == "failed" else "missing"

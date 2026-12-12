@@ -5,8 +5,8 @@ description: Analyse a reference 2D motion video (MP4/MOV/WebM/GIF) and re-creat
 
 # clone-motion (router)
 
-Reference video → motion spec (timing, structure, easing, layout ratios) → original branded MP4. Claude reasons and
-orchestrates; `bin/clonemotion` computes and renders (no AI inside it).
+Reference → motion spec (timing, structure, easing, layout ratios) → original branded MP4.
+Scripts compute (no AI inside); Claude steers.
 Load **one** `workflows/` file at a time. Setup: run from a CloneMotion checkout; if `bin/clonemotion` is not in the
 cwd (installed via `npx skills add` / plugin) use `${CLONEMOTION_HOME:-$CLAUDE_PLUGIN_ROOT}/bin/clonemotion` (plugin:
 `clonemotion` is on PATH) with `CM_PROJECTS=$PWD/projects`; no checkout -> relay the README install steps.
@@ -34,7 +34,7 @@ cwd (installed via `npx skills add` / plugin) use `${CLONEMOTION_HOME:-$CLAUDE_P
 | "add a voiceover", "narrate it", "change the voice" | `workflows/voice.md` |
 | "render it", "make the MP4", "preview", "export 9:16", "add music" | `workflows/render.md` |
 | "how close is it to the reference", "QA it", "compare", "side-by-side video" | `workflows/qa-compare.md` |
-| "show me a demo", "try it", first run with no video | `clonemotion demo` (no workflow needed) |
+| "use this URL / web page / site animation as the reference" | `workflows/url-input.md` |
 | "analyse X, adapt to <brand>, N s, aspect, (voiceover), render final" | **End-to-end** below |
 | broken run / odd output | Error recovery table below |
 
@@ -62,8 +62,10 @@ Example: "Analyse ./input/reference.mp4, adapt to Fernhollow, 20s 9:16, add voic
 Report: output path, validate-video line, voice/retime summary, compare verdict, anything assumed.
 
 ## Invariants (never break)
-1. Evidence vs inference: every spec value carries `src` = measured | inferred | assumed and `conf` 0-1.
-   Times in source ms. Never claim access to the original layers, keyframes or project files.
+1. Evidence vs inference: every spec value carries `src` = measured | inferred | assumed and `conf` 0-1; times in
+   source ms. Never claim access to original layers/keyframes when analysing video — those values are estimates.
+   Exception: values read directly from a Lottie file or a live page capture are real; tag them src=measured,
+   conf=1.0, and record which source they came from (lottie | capture).
 2. Originality: the reference gives only timing, structure, easing, layout ratios. Never copy its logos,
    text, artwork or exact composition. Brand assets come only from the brand profile.
 3. Determinism: rendering and analysis are scripts; same input = same output. No AI calls inside them.
@@ -74,17 +76,16 @@ Report: output path, validate-video line, voice/retime summary, compare verdict,
 ## CLI cheat sheet
 ```bash
 bin/clonemotion doctor [--json]                       # deps; exit 3 = something required missing
-bin/clonemotion init <name> | status <p> | inspect <p> [--scene S2] | validate <p>
+bin/clonemotion init <p> | status <p> | inspect <p> [--scene S2] | validate <p> | brand init|validate <p> [--from DIR]
 bin/clonemotion analyze <video> [--project <name>] | beats <p>     # beats.md + one filmstrip per beat
 bin/clonemotion sheet <p> --start MS --end MS [--fps N] [--crop x,y,w,h] [--tiles ≤12] | sheet <p> --beat Sn.Bk
-bin/clonemotion brand init <p> [--from DIR] | brand validate <p>
 bin/clonemotion storyboard <p> [--aspect 16:9|9:16|1:1] [--duration-ms N] [--force]
 bin/clonemotion voice <p> [--voice af_heart] [--script FILE]               # optional narration + alignment
 bin/clonemotion generate <p> [--format 16x9|9x16|1x1]                     # scenes/<fmt>/<B>/index.html
 bin/clonemotion render <p> [--preview] [--format F] [--scenes B1,B3] [--music FILE|none] [--silent]
 bin/clonemotion validate-video <mp4>                  # exit 1 on targets/black/stuck/audio/loudness
 bin/clonemotion compare <p> [--format F] [--preview] [--video]  # compare.md + sheets (+ compare.mp4/.gif)
-bin/clonemotion demo [--project N]                    # examples/ clip + Pebblewick brand -> preview MP4
+bin/clonemotion demo [--project N]    # "show me a demo"/first run: examples/ clip + Pebblewick -> preview MP4
 ```
 All commands: `--json` → one JSON object on stdout, logs on stderr; idempotent; `--force` recomputes. Exit codes:
 0 ok · 1 error · 2 usage (bad args; names a-z 0-9 _ - ≤64) · 3 missing dependency.
@@ -92,9 +93,8 @@ All commands: `--json` → one JSON object on stdout, logs on stderr; idempotent
 ## Project layout
 `projects/<name>/{input,analysis,brand,storyboard,scenes,audio,render,cache,qa}` + `manifest.json`. Analysis:
 `scenes.md` (read this), `motion-spec.json`, `scenes.json`, `elements.json`, `text.json`, `palette.json`, `meta.json`,
-`sheets/sheet-NN.jpg`, `frames/<Sn>_<ms>ms.jpg` (rest frames).
-Claude's hand-written files: `analysis/annotations.json` (roles/text/font/layer, src inferred),
-`brand/brand.json` (from the user's material) and `storyboard/storyboard.json` (copy + tweaks on the draft).
+`sheets/sheet-NN.jpg`, `frames/<Sn>_<ms>ms.jpg`. Claude writes `analysis/annotations.json` (roles/text/font/layer,
+src inferred), `brand/brand.json` (from the user's material) and `storyboard/storyboard.json` (copy + draft tweaks).
 
 ## QA checklist (before reporting analysis results)
 - [ ] `status`: every stage `done`; scene + beat boundaries plausible on sheets/filmstrips (beats.md table).

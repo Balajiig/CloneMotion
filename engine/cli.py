@@ -28,7 +28,7 @@ def parser() -> argparse.ArgumentParser:
 
     add("init", "create projects/<name>/ with a manifest").add_argument("name")
     a = add("analyze", "full analysis chain -> analysis/motion-spec.json (cached per stage)")
-    a.add_argument("video")
+    a.add_argument("video", help="video file, or a Lottie animation (.json / .lottie: keyframes read exactly)")
     a.add_argument("--project", help="project name (default: slug of the video file name)")
     add("status", "stage table: done / stale / missing").add_argument("project")
     i = add("inspect", "compact project summary")

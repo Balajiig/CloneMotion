@@ -15,7 +15,7 @@ NOT a web app: no Next.js/React/servers/auth/DB/dashboards/SaaS. Antigravity is 
 Claude reasons and orchestrates. Scripts compute and render. Rendering and analysis must run with no AI calls.
 
 ## Hard rules
-1. Evidence vs inference: every spec field carries `src` = measured | inferred | assumed, and `conf` 0-1. Keep source timestamps in ms. Never claim access to the original layers/keyframes.
+1. Evidence vs inference: every spec field carries `src` = measured | inferred | assumed, and `conf` 0-1. Keep source timestamps in ms. Never claim access to original layers/keyframes when analysing video — those values are estimates. Exception: values read directly from a Lottie file or a live page capture are real; tag them src=measured, conf=1.0, and record which source they came from (lottie | capture).
 2. Originality: the reference supplies only timing, structure, easing, layout ratios. Never copy its logos, text, artwork or exact composition. Brand assets come only from the brand profile.
 3. Determinism: every scene exposes `window.__cm.seek(tMs)`. GSAP timelines are paused and seeked, never played in real time. No Date.now/Math.random (use seeded PRNG). Wait for `document.fonts.ready` before frame 0. Same input = identical frame hashes.
 4. CLI contract: every command takes `--json` (machine summary on stdout, logs on stderr), is idempotent and cache-aware, supports `--force`. Exit codes: 0 ok, 1 error, 2 usage, 3 missing dependency.

@@ -520,6 +520,34 @@ Result
 
 Status: done.
 
+## M8 - Exact values where possible (Lottie, live capture, spring fits, property rows)
+
+Plan (one step at a time; full suite after each; no commit until asked)
+1. URL input via the installed reanimate skill: workflows/url-input.md (record URL -> MP4 at a fixed
+   viewport/fps, then `analyze`); router row in SKILL.md. No engine code.
+2. Lottie: engine/analyzer/lottie.py parses layers, keyframes, bezier i/o handles, fr, ip/op into a compact
+   analysis/lottie.json and a motion spec directly (keyframe values src measured, conf 1.0). `analyze x.json|.lottie`
+   routes there (stages lottie + spec only; no frames, so sheets/beats say so). Fixture Lottie with known timings.
+3. easing.py: elastic.*, bounce.*, back.inOut + a damped spring (stiffness, damping, mass=1). Oscillating models are
+   only candidates when the track overshoots (spring/elastic/back) or rebounds without crossing (bounce). GSAP name
+   where one exists, else CSS linear() points. Synthetic curves with known parameters must be recovered.
+4. engine/capture.py + `clonemotion capture <url>`: Python Playwright, virtual clock (rAF, performance.now, Date,
+   timers) + WAAPI/CSS animations paused and seeked, so `__cm.seek` exists and Shooter is reused. Per step: CDP frame,
+   getAnimations() (once per animation), rect/opacity/transform of animated elements only, delta-encoded.
+   actions.json: hover, click, scroll, pointer path at time offsets. Outputs input/<name>.mp4 + <name>.capture.json;
+   the spec stage reads the sidecar and overrides pixel estimates (measured, 1.0). Canvas/WebGL: warning only.
+5. spec.py: elements[].properties[] (prop, t0, dur, from, to, ease, stagger), "?" + conf 0 for unknowns; optional in
+   the schema (old specs still validate); analysis/summary.md with an element table.
+6. ARCHITECTURE.md (renderer is engine/render.py), this file.
+
+Environment note (M8): on this machine node_modules/, engine/vendor/gsap.min.js, the compiled motion runtime (dist/)
+and Python jsonschema are missing (a plain `pytest` skips 66 tests). M8 runs use ~/.cache/clonemotion-dev/env.sh
+(PYTHONPATH with a local jsonschema, CM_GSAP / CM_TSC pointing at existing local copies); nothing was installed.
+Needs a proper reinstall: `npm ci && npm run vendor:gsap && npm run build:motion`, `python3 -m pip install -r requirements.txt`.
+
+Rule 1 narrowed (CLAUDE.md + SKILL.md, same wording): video-derived values stay estimates; values read directly from
+a Lottie file or a live page capture are real (src measured, conf 1.0) and record their source (lottie | capture).
+
 ## Next
 M8: property rows, measured transitions, patterns, captions. M9: verify loop + fidelity levels.
 Earlier candidates: multi-format batch (one storyboard -> 16:9 + 9:16 + 1:1 in one command), per-word kinetic

@@ -16,7 +16,8 @@
       "properties": {
         "file": { "type": "string" },
         "vkey": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "sha1(size + first 1MiB + last 1MiB)" },
-        "size": { "type": "integer", "minimum": 0 }
+        "size": { "type": "integer", "minimum": 0 },
+        "kind": { "enum": ["video", "lottie"], "description": "input type; absent = video" }
       }
     },
     "paths": {
@@ -37,7 +38,7 @@
     "stages": {
       "type": "object",
       "propertyNames": {
-        "enum": ["metadata", "frames", "sheets", "scenes", "beats", "motion", "colors", "text", "spec", "brand", "storyboard", "animate", "voice", "render", "qa"]
+        "enum": ["metadata", "frames", "sheets", "scenes", "beats", "lottie", "motion", "colors", "text", "spec", "brand", "storyboard", "animate", "voice", "render", "qa"]
       },
       "additionalProperties": {
         "type": "object",
